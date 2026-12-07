@@ -24,7 +24,7 @@ namespace cppkit::coro {
 class Semaphore {
  public:
   Semaphore(Runtime& runtime, std::ptrdiff_t initial_count)
-      : runtime_(runtime), count_(initial_count) {
+      : runtime_(runtime), count_(initial_count), capacity_(initial_count) {
     if (initial_count < 0) {
       throw std::invalid_argument("Semaphore initial count must be non-negative");
     }
@@ -36,6 +36,24 @@ class Semaphore {
   Task<void> acquire(std::stop_token token = current_cancellation_token()) {
     co_await AcquireAwaiter(this, token);
   }
+
+  // Non-blocking acquisition. Returns false when no permit is available.
+  bool try_acquire() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (count_ <= 0) {
+      return false;
+    }
+    --count_;
+    return true;
+  }
+
+  std::ptrdiff_t count() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return count_;
+  }
+
+  // Initial permit count passed to the constructor.
+  std::ptrdiff_t capacity() const noexcept { return capacity_; }
 
   void release(std::ptrdiff_t count = 1) {
     if (count <= 0) {
@@ -147,8 +165,9 @@ class Semaphore {
   };
 
   Runtime& runtime_;
-  std::mutex mutex_;
+  mutable std::mutex mutex_;
   std::ptrdiff_t count_;
+  std::ptrdiff_t capacity_;
   std::deque<std::shared_ptr<detail::Waiter>> waiters_;
 };
 

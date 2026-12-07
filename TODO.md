@@ -99,9 +99,16 @@
 
 ## P1 — 易用性与完整性
 
-- [ ] 为 `AsyncMutex` 增加 `AsyncLockGuard` / `try_lock`。
-- [ ] `Semaphore::try_acquire()`，并暴露当前计数/容量。
-- [ ] `Channel::try_send()` / `try_receive()` / `size()` / `capacity()`。
+已完成：
+
+- [x] `AsyncMutex::try_lock` 与 `AsyncLockGuard`。
+- [x] `Semaphore::try_acquire()`、`count()`、`capacity()`。
+- [x] `Channel::try_send()` / `try_receive()` / `size()` / `capacity()` /
+  `empty()`。
+- [x] 新增对应的协程原语测试。
+
+待完成：
+
 - [ ] `Channel::close(error)`，支持带类型的关闭原因，而不只是 `ChannelClosed`。
 - [ ] `when_any`，以及变参形式 `when_all(t1, t2, ...)`。
 - [ ] `when_all` 支持 `Task<T>` 返回值聚合。

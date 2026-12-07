@@ -18,6 +18,7 @@ cppkit_add_test(cppkit_coro_tests
   SOURCES
     coro/test_coro_core.cpp
     coro/test_coro_cancel.cpp
+    coro/test_coro_primitives.cpp
   LIBS CppKit::cppkit)
 
 cppkit_add_test(cppkit_net_tests

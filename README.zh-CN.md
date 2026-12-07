@@ -288,6 +288,11 @@ int main() {
 显式传入 token。被取消的操作会抛出 `coro::TaskCancelled`。剩余协程路线图见
 [TODO.md](TODO.md)。
 
+同时提供非阻塞辅助接口：
+`AsyncMutex::try_lock` 与 `AsyncLockGuard`、
+`Semaphore::try_acquire` / `count` / `capacity`、
+`Channel::try_send` / `try_receive` / `size` / `capacity`。
+
 ## 示例
 
 | 示例 | 说明 |

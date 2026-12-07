@@ -30,6 +30,16 @@ class AsyncMutex {
     co_await LockAwaiter(this, token);
   }
 
+  // Non-blocking acquisition. Returns false if the mutex is already held.
+  bool try_lock() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (locked_) {
+      return false;
+    }
+    locked_ = true;
+    return true;
+  }
+
   void unlock() {
     std::shared_ptr<detail::Waiter> next;
     {
@@ -138,6 +148,40 @@ class AsyncMutex {
   std::mutex mutex_;
   bool locked_ = false;
   std::deque<std::shared_ptr<detail::Waiter>> waiters_;
+};
+
+// RAII guard for an already-acquired AsyncMutex:
+//
+//   co_await mutex.lock();
+//   AsyncLockGuard guard(mutex, std::adopt_lock);
+class AsyncLockGuard {
+ public:
+  AsyncLockGuard(AsyncMutex& mutex, std::adopt_lock_t) noexcept : mutex_(&mutex) {}
+
+  ~AsyncLockGuard() {
+    if (mutex_ != nullptr) {
+      mutex_->unlock();
+    }
+  }
+
+  AsyncLockGuard(const AsyncLockGuard&) = delete;
+  AsyncLockGuard& operator=(const AsyncLockGuard&) = delete;
+
+  AsyncLockGuard(AsyncLockGuard&& other) noexcept
+      : mutex_(std::exchange(other.mutex_, nullptr)) {}
+
+  AsyncLockGuard& operator=(AsyncLockGuard&& other) noexcept {
+    if (this != &other) {
+      if (mutex_ != nullptr) {
+        mutex_->unlock();
+      }
+      mutex_ = std::exchange(other.mutex_, nullptr);
+    }
+    return *this;
+  }
+
+ private:
+  AsyncMutex* mutex_;
 };
 
 }  // namespace cppkit::coro

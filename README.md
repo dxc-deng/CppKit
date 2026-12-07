@@ -296,6 +296,11 @@ coroutine awaits also accept an explicit token. A cancelled operation throws
 `coro::TaskCancelled`. See [TODO.md](TODO.md) for the remaining coroutine
 roadmap.
 
+Non-blocking helpers are available as well:
+`AsyncMutex::try_lock` with `AsyncLockGuard`,
+`Semaphore::try_acquire` / `count` / `capacity`, and
+`Channel::try_send` / `try_receive` / `size` / `capacity`.
+
 ## Examples
 
 | Example | Description |
