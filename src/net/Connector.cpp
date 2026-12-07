@@ -55,7 +55,7 @@ void Connector::connect() {
     return;
   }
 
-  auto socket = std::make_unique<Socket>(sockets::create_nonblocking(AF_INET));
+  auto socket = std::make_unique<Socket>(sockets::create_nonblocking(server_address_.family()));
   const int rc = sockets::connect(socket->fd(), server_address_);
   const int saved_error = sockets::last_error();
   if (rc == 0) {

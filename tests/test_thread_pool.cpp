@@ -24,6 +24,18 @@ void wait_for_flag(std::condition_variable& cv, std::mutex& mutex, bool& flag,
   }
 }
 
+template <typename Predicate>
+void wait_until(Predicate predicate, const char* what,
+                std::chrono::milliseconds timeout = 2s) {
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (!predicate()) {
+    if (std::chrono::steady_clock::now() > deadline) {
+      throw std::runtime_error(std::string("timeout waiting until ") + what);
+    }
+    std::this_thread::sleep_for(1ms);
+  }
+}
+
 }  // namespace
 
 TEST(ThreadPool, PostRunsAllTasks) {
@@ -198,4 +210,130 @@ TEST(ThreadPool, ConcurrentSubmitStress) {
   }
   EXPECT_EQ(sum, 500LL * 499LL / 2LL);
   pool.shutdown(true);
+}
+
+TEST(ThreadPool, MetricsTrackCompletedTasks) {
+  ThreadPool pool(2);
+  for (int i = 0; i < 50; ++i) {
+    EXPECT_TRUE(pool.post([] {}));
+  }
+  pool.wait_idle();
+
+  const ThreadPoolMetrics metrics = pool.metrics();
+  EXPECT_EQ(metrics.thread_count, std::size_t{2});
+  EXPECT_EQ(metrics.worker_count, std::size_t{2});
+  EXPECT_EQ(metrics.pending_tasks, std::size_t{0});
+  EXPECT_EQ(metrics.active_tasks, std::size_t{0});
+  EXPECT_EQ(metrics.completed_tasks, std::uint64_t{50});
+  EXPECT_EQ(metrics.rejected_tasks, std::uint64_t{0});
+}
+
+TEST(ThreadPool, MetricsTrackRejections) {
+  ThreadPool::Options options;
+  options.thread_count = 1;
+  options.queue_capacity = 1;
+  options.overflow = ThreadPool::OverflowPolicy::k_reject;
+  ThreadPool pool(options);
+
+  std::promise<void> gate;
+  auto gate_future = gate.get_future();
+  std::promise<void> started;
+  auto started_future = started.get_future();
+
+  EXPECT_TRUE(pool.post([&] {
+    started.set_value();
+    gate_future.wait();
+  }));
+  if (started_future.wait_for(2s) != std::future_status::ready) {
+    throw std::runtime_error("timeout waiting for worker to start");
+  }
+
+  EXPECT_TRUE(pool.post([] {}));
+  EXPECT_FALSE(pool.post([] {}));
+  EXPECT_TRUE(pool.metrics().rejected_tasks >= 1);
+
+  gate.set_value();
+  pool.wait_idle();
+}
+
+TEST(ThreadPool, CancelQueuedTask) {
+  ThreadPool pool(1);
+  std::promise<void> gate;
+  auto gate_future = gate.get_future();
+  std::promise<void> started;
+  auto started_future = started.get_future();
+
+  EXPECT_TRUE(pool.post([&] {
+    started.set_value();
+    gate_future.wait();
+  }));
+  if (started_future.wait_for(2s) != std::future_status::ready) {
+    throw std::runtime_error("timeout waiting for worker to start");
+  }
+
+  auto [future, id] = pool.submit_cancellable([] { return 7; });
+  EXPECT_TRUE(id != 0);
+  EXPECT_EQ(pool.pending_tasks(), std::size_t{1});
+  EXPECT_TRUE(pool.cancel(id));
+
+  bool cancelled = false;
+  try {
+    (void)future.get();
+  } catch (const ThreadPoolCancelled&) {
+    cancelled = true;
+  }
+  EXPECT_TRUE(cancelled);
+  EXPECT_EQ(pool.cancelled_tasks(), std::uint64_t{1});
+
+  gate.set_value();
+  pool.wait_idle();
+}
+
+TEST(ThreadPool, CancelRunningTaskReturnsFalse) {
+  ThreadPool pool(1);
+  std::promise<void> gate;
+  auto gate_future = gate.get_future();
+  std::promise<void> started;
+  auto started_future = started.get_future();
+
+  auto [future, id] = pool.submit_cancellable([&] {
+    started.set_value();
+    gate_future.wait();
+    return 9;
+  });
+  if (started_future.wait_for(2s) != std::future_status::ready) {
+    throw std::runtime_error("timeout waiting for worker to start");
+  }
+
+  EXPECT_FALSE(pool.cancel(id));
+  gate.set_value();
+  EXPECT_EQ(future.get(), 9);
+  pool.wait_idle();
+}
+
+TEST(ThreadPool, DynamicScaling) {
+  ThreadPool pool(1);
+  EXPECT_EQ(pool.thread_count(), std::size_t{1});
+  EXPECT_EQ(pool.worker_count(), std::size_t{1});
+
+  pool.set_thread_count(4);
+  EXPECT_EQ(pool.thread_count(), std::size_t{4});
+  wait_until([&] { return pool.worker_count() == 4; }, "worker growth");
+
+  std::atomic<int> count{0};
+  for (int i = 0; i < 40; ++i) {
+    EXPECT_TRUE(pool.post([&] { count.fetch_add(1, std::memory_order_relaxed); }));
+  }
+  pool.wait_idle();
+  EXPECT_EQ(count.load(), 40);
+
+  pool.set_thread_count(1);
+  EXPECT_EQ(pool.thread_count(), std::size_t{1});
+  wait_until([&] { return pool.worker_count() == 1; }, "worker shrink");
+
+  for (int i = 0; i < 10; ++i) {
+    EXPECT_TRUE(pool.post([&] { count.fetch_add(1, std::memory_order_relaxed); }));
+  }
+  pool.wait_idle();
+  EXPECT_EQ(count.load(), 50);
 }

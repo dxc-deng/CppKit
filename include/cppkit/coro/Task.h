@@ -9,6 +9,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <stop_token>
@@ -151,7 +152,17 @@ class Task {
 
   class Awaiter {
    public:
-    explicit Awaiter(Handle handle) noexcept : handle_(handle) {}
+    explicit Awaiter(Handle handle, bool owns = false) noexcept
+        : handle_(handle), owns_(owns) {}
+
+    Awaiter(const Awaiter&) = delete;
+    Awaiter& operator=(const Awaiter&) = delete;
+
+    ~Awaiter() {
+      if (owns_ && handle_) {
+        handle_.destroy();
+      }
+    }
 
     bool await_ready() const noexcept { return !handle_; }
 
@@ -182,9 +193,14 @@ class Task {
 
    private:
     Handle handle_;
+    bool owns_ = false;
   };
 
   Awaiter operator co_await() && noexcept { return Awaiter(handle_); }
+
+  // Consumes the task. Provided so `co_await task` works on an lvalue; the
+  // task becomes empty and must not be awaited again.
+  Awaiter operator co_await() & noexcept { return Awaiter(std::exchange(handle_, Handle{}), true); }
 
  private:
   template <typename U>
@@ -287,7 +303,17 @@ class Task<void> {
 
   class Awaiter {
    public:
-    explicit Awaiter(Handle handle) noexcept : handle_(handle) {}
+    explicit Awaiter(Handle handle, bool owns = false) noexcept
+        : handle_(handle), owns_(owns) {}
+
+    Awaiter(const Awaiter&) = delete;
+    Awaiter& operator=(const Awaiter&) = delete;
+
+    ~Awaiter() {
+      if (owns_ && handle_) {
+        handle_.destroy();
+      }
+    }
 
     bool await_ready() const noexcept { return !handle_; }
 
@@ -316,9 +342,13 @@ class Task<void> {
 
    private:
     Handle handle_;
+    bool owns_ = false;
   };
 
   Awaiter operator co_await() && noexcept { return Awaiter(handle_); }
+
+  // Consumes the task; see the primary template overload.
+  Awaiter operator co_await() & noexcept { return Awaiter(std::exchange(handle_, Handle{}), true); }
 
  private:
   template <typename U>
@@ -359,16 +389,47 @@ class Task<void> {
   Handle handle_{};
 };
 
-// Handle for a launched Task. It supports cancellation and blocking join().
-// join() must not be called from the runtime's own threads.
+namespace detail {
+
+struct TaskCompletion {
+  mutable std::mutex mutex;
+  std::coroutine_handle<> waiter;
+  Runtime* runtime = nullptr;
+  bool done = false;
+
+  bool is_done() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    return done;
+  }
+
+  void notify() {
+    std::coroutine_handle<> handle;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      done = true;
+      handle = std::exchange(waiter, {});
+    }
+    if (handle && runtime != nullptr) {
+      (void)runtime->post([handle] { handle.resume(); });
+    }
+  }
+};
+
+}  // namespace detail
+
+// Handle for a launched Task. It supports cancellation, blocking join(), and
+// asynchronous co_await (the result is delivered by the runtime).
 template <typename T>
 class TaskHandle {
  public:
   TaskHandle() = default;
 
   TaskHandle(std::future<T> future, std::shared_ptr<std::stop_source> stop_source,
-             Runtime* runtime)
-      : future_(std::move(future)), stop_source_(std::move(stop_source)), runtime_(runtime) {}
+             Runtime* runtime, std::shared_ptr<detail::TaskCompletion> completion)
+      : future_(std::move(future)),
+        stop_source_(std::move(stop_source)),
+        runtime_(runtime),
+        completion_(std::move(completion)) {}
 
   TaskHandle(TaskHandle&&) noexcept = default;
   TaskHandle& operator=(TaskHandle&&) noexcept = default;
@@ -399,16 +460,53 @@ class TaskHandle {
 
   std::future<T>& future() noexcept { return future_; }
 
+  class Awaiter {
+   public:
+    explicit Awaiter(TaskHandle* handle) noexcept : handle_(handle) {}
+
+    bool await_ready() {
+      return handle_ == nullptr || handle_->completion_ == nullptr ||
+             handle_->completion_->is_done();
+    }
+
+    bool await_suspend(std::coroutine_handle<> continuation) {
+      if (handle_ == nullptr || handle_->completion_ == nullptr) {
+        return false;
+      }
+      std::lock_guard<std::mutex> lock(handle_->completion_->mutex);
+      if (handle_->completion_->done) {
+        return false;
+      }
+      handle_->completion_->waiter = continuation;
+      return true;
+    }
+
+    T await_resume() {
+      if (handle_ == nullptr || !handle_->future_.valid()) {
+        throw std::logic_error("co_await on an empty TaskHandle");
+      }
+      return handle_->future_.get();
+    }
+
+   private:
+    TaskHandle* handle_;
+  };
+
+  Awaiter operator co_await() && noexcept { return Awaiter(this); }
+  Awaiter operator co_await() & noexcept { return Awaiter(this); }
+
  private:
   std::future<T> future_;
   std::shared_ptr<std::stop_source> stop_source_;
   Runtime* runtime_ = nullptr;
+  std::shared_ptr<detail::TaskCompletion> completion_;
 };
 
 namespace detail {
 
 template <typename T>
-Task<void> watch_task(Task<T> task, std::promise<T> promise) {
+Task<void> watch_task(Task<T> task, std::promise<T> promise,
+                      std::shared_ptr<TaskCompletion> completion) {
   try {
     if constexpr (std::is_void_v<T>) {
       co_await std::move(task);
@@ -427,6 +525,7 @@ Task<void> watch_task(Task<T> task, std::promise<T> promise) {
     }
     promise.set_exception(exception);
   }
+  completion->notify();
 }
 
 }  // namespace detail
@@ -436,11 +535,13 @@ TaskHandle<T> spawn(Runtime& runtime, Task<T> task) {
   auto source = task.stop_source();
   std::promise<T> promise;
   auto future = promise.get_future();
+  auto completion = std::make_shared<detail::TaskCompletion>();
+  completion->runtime = &runtime;
 
-  auto watcher = detail::watch_task(std::move(task), std::move(promise));
+  auto watcher = detail::watch_task(std::move(task), std::move(promise), completion);
   (void)watcher.start(runtime);
 
-  return TaskHandle<T>(std::move(future), std::move(source), &runtime);
+  return TaskHandle<T>(std::move(future), std::move(source), &runtime, std::move(completion));
 }
 
 template <typename T>

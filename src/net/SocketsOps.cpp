@@ -280,8 +280,7 @@ void close(socket_t sockfd) noexcept {
 }
 
 void bind(socket_t sockfd, const InetAddress& address) {
-  if (::bind(sockfd, reinterpret_cast<const sockaddr*>(&address.get_sock_addr()),
-             static_cast<socklen_t>(sizeof(sockaddr_in))) < 0) {
+  if (::bind(sockfd, address.get_sock_addr(), address.length()) < 0) {
     throw_system_error("bind");
   }
 }
@@ -293,7 +292,7 @@ void listen(socket_t sockfd, int backlog) {
 }
 
 socket_t accept(socket_t sockfd, InetAddress* peer_address) {
-  struct sockaddr_in address {};
+  sockaddr_storage address{};
   socklen_t length = static_cast<socklen_t>(sizeof(address));
 
 #ifdef _WIN32
@@ -315,13 +314,13 @@ socket_t accept(socket_t sockfd, InetAddress* peer_address) {
     throw;
   }
 #endif
-  peer_address->set_sock_addr(address);
+  *peer_address =
+      InetAddress(reinterpret_cast<const sockaddr*>(&address), length);
   return connfd;
 }
 
 int connect(socket_t sockfd, const InetAddress& address) {
-  return ::connect(sockfd, reinterpret_cast<const sockaddr*>(&address.get_sock_addr()),
-                   static_cast<socklen_t>(sizeof(sockaddr_in)));
+  return ::connect(sockfd, address.get_sock_addr(), address.length());
 }
 
 void shutdown_write(socket_t sockfd) {
@@ -361,21 +360,21 @@ void set_send_buffer_size(socket_t sockfd, int size) {
 }
 
 InetAddress get_local_addr(socket_t sockfd) {
-  struct sockaddr_in address {};
+  sockaddr_storage address{};
   socklen_t length = static_cast<socklen_t>(sizeof(address));
   if (::getsockname(sockfd, reinterpret_cast<sockaddr*>(&address), &length) < 0) {
     throw_system_error("getsockname");
   }
-  return InetAddress(address);
+  return InetAddress(reinterpret_cast<const sockaddr*>(&address), length);
 }
 
 InetAddress get_peer_addr(socket_t sockfd) {
-  struct sockaddr_in address {};
+  sockaddr_storage address{};
   socklen_t length = static_cast<socklen_t>(sizeof(address));
   if (::getpeername(sockfd, reinterpret_cast<sockaddr*>(&address), &length) < 0) {
     throw_system_error("getpeername");
   }
-  return InetAddress(address);
+  return InetAddress(reinterpret_cast<const sockaddr*>(&address), length);
 }
 
 io_size write(socket_t sockfd, const void* data, size_t len) {

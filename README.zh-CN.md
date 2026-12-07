@@ -132,6 +132,22 @@ int main() {
 `shutdown(false)` 会丢弃队列中的任务。`submit` 会通过返回的 future 传播异常。
 完整示例见 [examples/thread_pool.cpp](examples/thread_pool.cpp)。
 
+线程池支持运行时扩缩容并暴露指标：
+
+```cpp
+pool.set_thread_count(8);
+
+auto [future, id] = pool.submit_cancellable([] { return compute(); });
+if (!pool.cancel(id)) {
+  // 任务已经开始执行
+}
+
+const cppkit::ThreadPoolMetrics metrics = pool.metrics();
+// thread_count、worker_count、pending/active/completed/rejected/cancelled
+```
+
+被取消任务的 future 会抛出 `ThreadPoolCancelled`。
+
 ## TCP 服务端快速开始
 
 ```cpp
@@ -189,6 +205,14 @@ server.set_low_water_mark_callback(
 
 超时为 `0` 表示禁用。输出缓冲超过硬上限会直接关闭连接。`read_timeout` 从收到
 一个请求的首字节开始计时，应用把输入缓冲消费完后取消。
+
+`InetAddress` 支持 IPv4 和 IPv6 字面量，`resolve()` 使用 `AF_UNSPEC` 的
+`getaddrinfo`。域名解析可以放到线程池：
+
+```cpp
+cppkit::net::InetAddress v6("::1", 9000);
+auto resolved = cppkit::net::InetAddress::resolve_async(pool, "example.com", 80);
+```
 
 ### 自动重连
 
@@ -292,6 +316,17 @@ int main() {
 `AsyncMutex::try_lock` 与 `AsyncLockGuard`、
 `Semaphore::try_acquire` / `count` / `capacity`、
 `Channel::try_send` / `try_receive` / `size` / `capacity`。
+
+组合器提供 `when_any()`、`race()`、变参 `when_all()`（含类型化结果聚合）和
+`with_timeout()`。`Scope` 支持取消，左值 `Task` 可以直接 `co_await`，
+`TaskHandle` 也可以在不阻塞 Runtime 线程的情况下 `co_await`。
+
+```cpp
+auto value = co_await with_timeout(runtime, fetch(runtime), 500ms);
+if (!value) {
+  // 超时，fetch() 已被取消
+}
+```
 
 ## 示例
 

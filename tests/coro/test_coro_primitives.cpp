@@ -109,6 +109,21 @@ TEST(CoroPrimitives, ClosedChannelTryOperationsThrow) {
   EXPECT_TRUE(receive_threw);
 }
 
+TEST(CoroPrimitives, ChannelCloseReasonPropagates) {
+  ThreadPoolRuntime runtime(1);
+  Channel<int> channel(runtime, 1);
+  channel.close(std::make_exception_ptr(std::runtime_error("custom close")));
+
+  bool threw = false;
+  try {
+    (void)channel.try_receive();
+  } catch (const std::runtime_error& ex) {
+    threw = true;
+    EXPECT_EQ(std::string(ex.what()), std::string("custom close"));
+  }
+  EXPECT_TRUE(threw);
+}
+
 TEST(CoroPrimitives, MoveOnlyChannelTryOperations) {
   ThreadPoolRuntime runtime(1);
   Channel<std::unique_ptr<int>> channel(runtime, 1);

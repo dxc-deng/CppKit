@@ -176,6 +176,50 @@ TEST(TcpEcho, SingleClientRoundTrip) {
   run_in_loop_sync(server_loop, [&] { server.reset(); });
 }
 
+TEST(TcpEcho, IPv6LoopbackRoundTrip) {
+  EventLoopThread server_thread({}, "echo-server-v6");
+  EventLoop* server_loop = server_thread.start_loop();
+
+  auto server = std::make_unique<TcpServer>(server_loop, InetAddress("::1", 0), "EchoServerV6");
+  server->set_message_callback([](const TcpConnectionPtr& connection, Buffer* buffer, ReceiveTime) {
+    connection->send(buffer);
+  });
+  server->start();
+
+  const InetAddress server_address = server->listen_address();
+  EXPECT_EQ(server_address.family(), AF_INET6);
+
+  EventLoopThread client_thread({}, "echo-client-v6");
+  EventLoop* client_loop = client_thread.start_loop();
+
+  TcpClient client(client_loop, server_address, "EchoClientV6");
+  std::promise<void> connected;
+  std::promise<std::string> echoed;
+  auto connected_future = connected.get_future();
+  auto echoed_future = echoed.get_future();
+
+  client.set_connection_callback([&](const TcpConnectionPtr& connection) {
+    if (connection->connected()) {
+      connected.set_value();
+    }
+  });
+  client.set_message_callback([&](const TcpConnectionPtr&, Buffer* buffer, ReceiveTime) {
+    echoed.set_value(buffer->retrieve_all_as_string());
+  });
+  client.connect();
+
+  await_void(connected_future, "IPv6 client connection");
+  const TcpConnectionPtr connection = client.connection();
+  EXPECT_TRUE(connection != nullptr);
+  connection->send("hello ipv6");
+
+  EXPECT_EQ(await_future(echoed_future, "IPv6 echo reply"), std::string("hello ipv6"));
+
+  client.disconnect();
+  wait_until([&] { return server->connection_count() == 0; }, "IPv6 connection cleanup");
+  run_in_loop_sync(server_loop, [&] { server.reset(); });
+}
+
 TEST(TcpEcho, MultipleClientsWithThreadPool) {
   constexpr int k_clients = 2;
   constexpr int k_messages_per_client = 10;

@@ -134,6 +134,22 @@ int main() {
 `shutdown(false)` discards queued tasks. `submit` propagates exceptions through
 the returned future. See [examples/thread_pool.cpp](examples/thread_pool.cpp).
 
+The pool can grow or shrink at runtime and exposes metrics:
+
+```cpp
+pool.set_thread_count(8);
+
+auto [future, id] = pool.submit_cancellable([] { return compute(); });
+if (!pool.cancel(id)) {
+  // already running
+}
+
+const cppkit::ThreadPoolMetrics metrics = pool.metrics();
+// thread_count, worker_count, pending/active/completed/rejected/cancelled
+```
+
+A cancelled task's future throws `ThreadPoolCancelled`.
+
 ## TCP server quick start
 
 ```cpp
@@ -192,6 +208,14 @@ server.set_low_water_mark_callback(
 A timeout of `0` disables it. Exceeding the output-buffer limit closes the
 connection. `read_timeout` starts when the first byte of a partially received
 request arrives and is canceled once the application consumes all input.
+
+`InetAddress` accepts IPv4 and IPv6 literals, and `resolve()` uses
+`getaddrinfo` with `AF_UNSPEC`. Name resolution can run on a thread pool:
+
+```cpp
+cppkit::net::InetAddress v6("::1", 9000);
+auto resolved = cppkit::net::InetAddress::resolve_async(pool, "example.com", 80);
+```
 
 ### Reconnect
 
@@ -300,6 +324,18 @@ Non-blocking helpers are available as well:
 `AsyncMutex::try_lock` with `AsyncLockGuard`,
 `Semaphore::try_acquire` / `count` / `capacity`, and
 `Channel::try_send` / `try_receive` / `size` / `capacity`.
+
+`combinators` add `when_any()`, `race()`, variadic `when_all()` including typed
+result aggregation, and `with_timeout()`. `Scope` supports cancellation, an
+lvalue `Task` can be awaited directly, and a `TaskHandle` can be awaited without
+blocking a runtime thread.
+
+```cpp
+auto value = co_await with_timeout(runtime, fetch(runtime), 500ms);
+if (!value) {
+  // deadline expired; fetch() was cancelled
+}
+```
 
 ## Examples
 

@@ -8,6 +8,7 @@
 #include <coroutine>
 #include <cstddef>
 #include <deque>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -53,7 +54,7 @@ class Channel {
       {
         std::lock_guard<std::mutex> lock(mutex_);
         if (closed_) {
-          throw ChannelClosed("send on closed channel");
+          std::rethrow_exception(close_error_);
         }
         if (capacity_ == 0 || queue_.size() < capacity_) {
           queue_.push_back(std::move(value));
@@ -94,7 +95,7 @@ class Channel {
             send_waiters_.pop_front();
           }
         } else if (closed_) {
-          throw ChannelClosed("receive on closed channel");
+          std::rethrow_exception(close_error_);
         }
       }
 
@@ -109,6 +110,16 @@ class Channel {
   }
 
   void close() {
+    close(std::make_exception_ptr(ChannelClosed("channel is closed")));
+  }
+
+  // Closes the channel with a custom reason. Pending and future send/receive
+  // operations rethrow this exception when no queued value remains.
+  void close(std::exception_ptr reason) {
+    if (!reason) {
+      reason = std::make_exception_ptr(ChannelClosed("channel is closed"));
+    }
+
     std::vector<std::shared_ptr<detail::Waiter>> waiters;
     {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -116,6 +127,7 @@ class Channel {
         return;
       }
       closed_ = true;
+      close_error_ = std::move(reason);
 
       waiters.reserve(send_waiters_.size() + receive_waiters_.size());
       while (!send_waiters_.empty()) {
@@ -157,7 +169,7 @@ class Channel {
     {
       std::lock_guard<std::mutex> lock(mutex_);
       if (closed_) {
-        throw ChannelClosed("send on closed channel");
+        std::rethrow_exception(close_error_);
       }
       if (capacity_ != 0 && queue_.size() >= capacity_) {
         return false;
@@ -191,7 +203,7 @@ class Channel {
           send_waiters_.pop_front();
         }
       } else if (closed_) {
-        throw ChannelClosed("receive on closed channel");
+        std::rethrow_exception(close_error_);
       }
     }
 
@@ -373,6 +385,7 @@ class Channel {
   std::deque<std::shared_ptr<detail::Waiter>> receive_waiters_;
   std::size_t capacity_;
   bool closed_ = false;
+  std::exception_ptr close_error_;
 };
 
 }  // namespace cppkit::coro

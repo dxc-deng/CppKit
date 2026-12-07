@@ -3,25 +3,38 @@
 #include <cppkit/net/Platform.h>
 
 #include <cstdint>
+#include <future>
 #include <string>
 #include <string_view>
 
+namespace cppkit {
+class ThreadPool;
+}
+
 namespace cppkit::net {
 
-// Value type wrapping an IPv4 socket address.
+// Value type wrapping an IPv4 or IPv6 socket address.
 class InetAddress {
  public:
   InetAddress() noexcept;  // 0.0.0.0:0
 
   InetAddress(std::string_view ip, uint16_t port);
 
-  explicit InetAddress(const sockaddr_in& address) noexcept : address_(address) {}
+  InetAddress(const sockaddr* address, socklen_t length) noexcept;
 
-  // Resolves host to an IPv4 address. Throws std::runtime_error on failure.
+  // Resolves host to an IPv4 or IPv6 address. Throws std::runtime_error on
+  // failure.
   static InetAddress resolve(std::string_view host, uint16_t port);
 
-  const sockaddr_in& get_sock_addr() const noexcept { return address_; }
-  void set_sock_addr(const sockaddr_in& address) noexcept { address_ = address; }
+  // Runs resolve() on the supplied pool.
+  static std::future<InetAddress> resolve_async(ThreadPool& pool, std::string host,
+                                                uint16_t port);
+
+  const sockaddr* get_sock_addr() const noexcept {
+    return reinterpret_cast<const sockaddr*>(&address_);
+  }
+  socklen_t length() const noexcept { return length_; }
+  int family() const noexcept { return address_.ss_family; }
 
   uint16_t port() const noexcept;  // host byte order
   std::string ip() const;
@@ -31,7 +44,8 @@ class InetAddress {
   bool operator!=(const InetAddress& rhs) const noexcept { return !(*this == rhs); }
 
  private:
-  sockaddr_in address_{};
+  sockaddr_storage address_{};
+  socklen_t length_ = static_cast<socklen_t>(sizeof(sockaddr_in));
 };
 
 }  // namespace cppkit::net

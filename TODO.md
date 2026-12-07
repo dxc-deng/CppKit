@@ -67,20 +67,35 @@
 - 显式 `disconnect()` 会取消重连定时器并停止重连。
 - 新增测试：对端关闭后重连、显式 disconnect 不重连、达到最大次数后停止。
 
+## Net — IPv6 与异步 DNS（已完成）
+
+- `InetAddress` 改为 `sockaddr_storage`，支持 IPv4/IPv6 字面量、`family()`、
+  `length()` 和 IPv6 的 `[addr]:port` 格式。
+- `resolve()` 使用 `AF_UNSPEC` 的 `getaddrinfo`；`resolve_async()` 把解析放到
+  `ThreadPool`。
+- Socket 创建、bind/connect/accept、getsockname/getpeername 全部按地址族和
+  实际地址长度工作。
+- 新增 IPv6 构造、相等性、异步解析、IPv6 socket bind 和 IPv6 echo 测试。
+
 ## Net 后续工作
 
-- [ ] IPv6、异步 DNS、UDP、Unix domain socket、TLS。
+- [ ] UDP、Unix domain socket、TLS。
 - [ ] accept/connection/队列指标。
 - [ ] HTTP/WebSocket 协议层（可基于现有 TCP 层实现）。
 
-## 通用线程池 — 后续工作
+## 通用线程池 — 已完成
 
-- [ ] P1：动态扩缩容，以及队列容量的可观测接口。
-- [ ] P1：提交后取消（任务开始执行前从队列中移除）。
-- [ ] P1：可选任务优先级 / FIFO 与 LIFO 策略。
-- [ ] P2：worker 之间的 work stealing。
-- [ ] P2：线程池指标（队列长度、活跃 worker、完成/拒绝任务数）。
-- [ ] P2：线程池内的延迟任务 / deadline 调度。
+- [x] 动态扩缩容（`set_thread_count`）。
+- [x] 队列、活跃 worker、完成/拒绝/取消指标（`ThreadPoolMetrics`）。
+- [x] 提交后取消（`submit_cancellable` / `cancel`，future 抛
+  `ThreadPoolCancelled`）。
+- [x] 新增指标、取消、动态扩缩容测试。
+
+### 线程池后续
+
+- [ ] 可选任务优先级 / FIFO 与 LIFO 策略。
+- [ ] worker 之间的 work stealing。
+- [ ] 线程池内的延迟任务 / deadline 调度。
 
 ## Coro P0 — 已完成
 
@@ -97,26 +112,20 @@
 - 测试覆盖：取消、嵌套取消、Channel/Mutex/Semaphore waiter、Runtime 停止、
   并发取消压力、net 读取消。
 
-## P1 — 易用性与完整性
-
-已完成：
+## Coro P1 — 已完成
 
 - [x] `AsyncMutex::try_lock` 与 `AsyncLockGuard`。
 - [x] `Semaphore::try_acquire()`、`count()`、`capacity()`。
 - [x] `Channel::try_send()` / `try_receive()` / `size()` / `capacity()` /
   `empty()`。
-- [x] 新增对应的协程原语测试。
-
-待完成：
-
-- [ ] `Channel::close(error)`，支持带类型的关闭原因，而不只是 `ChannelClosed`。
-- [ ] `when_any`，以及变参形式 `when_all(t1, t2, ...)`。
-- [ ] `when_all` 支持 `Task<T>` 返回值聚合。
-- [ ] `Scope` 取消，以及父 token 向子任务传播。
-- [ ] 允许对左值 `Task` 直接 `co_await task`（当前需要 `std::move(task)`）。
-- [ ] 基于取消机制的 `with_timeout()` / `race()` 组合器。
-- [ ] 让 `TaskHandle` 支持 `co_await handle`，而不只是 `join()`。
-- [ ] 补充 CoroClient 连接取消测试和 EventLoop `request_stop` 测试。
+- [x] `Channel::close(error)` 支持带类型的关闭原因。
+- [x] `when_any`、`race`、变参 `when_all`、`Task<T>` 结果聚合。
+- [x] `with_timeout()` 组合器。
+- [x] `Scope` 取消、首个错误取消其余子任务、父 token 取消传播。
+- [x] 左值 `Task` 可直接 `co_await`。
+- [x] `TaskHandle` 支持 `co_await`，结果由 Runtime 投递。
+- [x] 补充 CoroClient 连接取消测试；EventLoop `request_stop` 测试已有覆盖。
+- [x] 新增组合器、Scope、TaskHandle、Channel 关闭原因测试。
 
 ## P2 — 进阶
 

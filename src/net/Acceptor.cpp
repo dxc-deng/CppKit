@@ -16,7 +16,7 @@ namespace cppkit::net {
 Acceptor::Acceptor(EventLoop* loop, const InetAddress& listen_address, bool reuse_port,
                    int backlog)
     : loop_(loop),
-      accept_socket_(std::make_unique<Socket>(sockets::create_nonblocking(AF_INET))),
+      accept_socket_(std::make_unique<Socket>(sockets::create_nonblocking(listen_address.family()))),
       accept_channel_(nullptr),
       local_address_() {
 #ifndef _WIN32

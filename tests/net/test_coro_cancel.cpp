@@ -9,6 +9,7 @@
 #include <cppkit/net/EventLoop.h>
 #include <cppkit/net/EventLoopThread.h>
 #include <cppkit/net/InetAddress.h>
+#include <cppkit/net/SocketsOps.h>
 
 #include <atomic>
 #include <chrono>
@@ -70,6 +71,15 @@ Task<void> connect_and_read(CoroClient::Ptr client, CoroConnection::Ptr& connect
   }
 }
 
+Task<void> connect_cancel_task(CoroClient::Ptr client, std::atomic<bool>& caught) {
+  try {
+    auto connection = co_await client->connect();
+    (void)connection;
+  } catch (const TaskCancelled&) {
+    caught.store(true);
+  }
+}
+
 Task<void> cancellable_loop_sleep(EventLoop* loop, std::promise<void>& started,
                                   std::atomic<bool>& caught) {
   started.set_value();
@@ -82,6 +92,26 @@ Task<void> cancellable_loop_sleep(EventLoop* loop, std::promise<void>& started,
 }
 
 }  // namespace
+
+TEST(CoroCancel, CoroClientConnectCancellation) {
+  EventLoopThread client_thread({}, "connect-cancel-client");
+  EventLoop* client_loop = client_thread.start_loop();
+
+  socket_t fd = sockets::create_nonblocking(AF_INET);
+  sockets::bind(fd, InetAddress("127.0.0.1", 0));
+  const InetAddress unused_address = sockets::get_local_addr(fd);
+  sockets::close(fd);
+
+  auto client = CoroClient::create(client_loop, unused_address, "ConnectCancelClient");
+  std::atomic<bool> caught{false};
+
+  auto handle = spawn(client_loop, connect_cancel_task(client, caught));
+  handle.cancel();
+  handle.join();
+
+  EXPECT_TRUE(caught.load());
+  client->disconnect();
+}
 
 TEST(CoroCancel, EventLoopStopCancelsSleep) {
   EventLoopThread loop_thread({}, "coro-stop-loop");

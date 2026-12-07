@@ -29,15 +29,18 @@ class ScopedPool {
 ThreadPool::ThreadPool() : ThreadPool(Options{}) {}
 
 ThreadPool::ThreadPool(Options options)
-    : thread_count_(options.thread_count == 0
-                        ? std::max<std::size_t>(1, std::thread::hardware_concurrency())
-                        : options.thread_count),
-      queue_capacity_(options.queue_capacity),
+    : queue_capacity_(options.queue_capacity),
       overflow_(options.overflow),
       name_(std::move(options.name)),
       error_handler_(std::move(options.error_handler)) {
-  workers_.reserve(thread_count_);
-  for (std::size_t index = 0; index < thread_count_; ++index) {
+  const std::size_t initial = options.thread_count == 0
+                                  ? std::max<std::size_t>(
+                                        1, std::thread::hardware_concurrency())
+                                  : options.thread_count;
+  desired_threads_.store(initial);
+  alive_threads_ = initial;
+  workers_.reserve(initial);
+  for (std::size_t index = 0; index < initial; ++index) {
     workers_.emplace_back([this, index] { worker_loop(index); });
   }
 }
@@ -48,27 +51,102 @@ ThreadPool::ThreadPool(std::size_t thread_count, std::size_t queue_capacity, std
 
 ThreadPool::~ThreadPool() { shutdown(true); }
 
-bool ThreadPool::post(Task task) {
+bool ThreadPool::post(Task task) { return enqueue(std::move(task), 0, {}); }
+
+std::uint64_t ThreadPool::post_cancellable(Task task) {
+  return post_cancellable(std::move(task), {});
+}
+
+std::uint64_t ThreadPool::post_cancellable(Task task, std::function<void()> on_cancel) {
+  const std::uint64_t id = next_task_id_.fetch_add(1, std::memory_order_relaxed);
+  if (!enqueue(std::move(task), id, std::move(on_cancel))) {
+    return 0;
+  }
+  return id;
+}
+
+bool ThreadPool::enqueue(Task task, std::uint64_t id, std::function<void()> on_cancel) {
   std::unique_lock<std::mutex> lock(mutex_);
   if (stopping_) {
+    rejected_tasks_.fetch_add(1, std::memory_order_relaxed);
     return false;
   }
 
   if (queue_capacity_ > 0 && tasks_.size() >= queue_capacity_) {
     if (overflow_ == OverflowPolicy::k_reject) {
+      rejected_tasks_.fetch_add(1, std::memory_order_relaxed);
       return false;
     }
     space_available_.wait(lock, [this] {
       return stopping_ || tasks_.size() < queue_capacity_;
     });
     if (stopping_) {
+      rejected_tasks_.fetch_add(1, std::memory_order_relaxed);
       return false;
     }
   }
 
-  tasks_.push_back(std::move(task));
+  tasks_.push_back(Entry{id, std::move(task), std::move(on_cancel)});
   work_available_.notify_one();
   return true;
+}
+
+bool ThreadPool::cancel(std::uint64_t id) {
+  if (id == 0) {
+    return false;
+  }
+
+  std::function<void()> on_cancel;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = std::find_if(tasks_.begin(), tasks_.end(),
+                                 [id](const Entry& entry) { return entry.id == id; });
+    if (it == tasks_.end()) {
+      return false;
+    }
+    on_cancel = std::move(it->on_cancel);
+    tasks_.erase(it);
+    cancelled_tasks_.fetch_add(1, std::memory_order_relaxed);
+  }
+
+  space_available_.notify_one();
+  if (on_cancel) {
+    on_cancel();
+  }
+  return true;
+}
+
+void ThreadPool::set_thread_count(std::size_t count) {
+  if (count == 0) {
+    count = 1;
+  }
+
+  std::lock_guard<std::mutex> join_lock(join_mutex_);
+  std::size_t to_add = 0;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (stopping_) {
+      return;
+    }
+    desired_threads_.store(count);
+    if (count > alive_threads_) {
+      to_add = count - alive_threads_;
+    } else if (count < alive_threads_) {
+      work_available_.notify_all();
+    }
+  }
+
+  if (to_add == 0) {
+    return;
+  }
+
+  workers_.reserve(workers_.size() + to_add);
+  for (std::size_t i = 0; i < to_add; ++i) {
+    const std::size_t index = workers_.size();
+    workers_.emplace_back([this, index] { worker_loop(index); });
+    std::lock_guard<std::mutex> lock(mutex_);
+    ++alive_threads_;
+  }
 }
 
 void ThreadPool::shutdown(bool drain) {
@@ -106,6 +184,11 @@ bool ThreadPool::running() const {
 
 bool ThreadPool::in_worker_thread() const noexcept { return t_current_pool == this; }
 
+std::size_t ThreadPool::worker_count() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return alive_threads_;
+}
+
 std::size_t ThreadPool::pending_tasks() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return tasks_.size();
@@ -114,6 +197,19 @@ std::size_t ThreadPool::pending_tasks() const {
 std::size_t ThreadPool::active_tasks() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return active_tasks_;
+}
+
+ThreadPoolMetrics ThreadPool::metrics() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return ThreadPoolMetrics{
+      desired_threads_.load(std::memory_order_relaxed),
+      alive_threads_,
+      tasks_.size(),
+      active_tasks_,
+      completed_tasks_.load(std::memory_order_relaxed),
+      rejected_tasks_.load(std::memory_order_relaxed),
+      cancelled_tasks_.load(std::memory_order_relaxed),
+  };
 }
 
 void ThreadPool::stop_workers(bool drain) {
@@ -134,17 +230,25 @@ void ThreadPool::worker_loop(std::size_t index) {
   ScopedPool current_pool(this);
 
   while (true) {
-    Task task;
+    Entry entry;
     {
       std::unique_lock<std::mutex> lock(mutex_);
-      work_available_.wait(lock, [this] { return stopping_ || !tasks_.empty(); });
+      work_available_.wait(lock, [this] {
+        return stopping_ || !tasks_.empty() || alive_threads_ > desired_threads_.load();
+      });
+
       if (tasks_.empty()) {
         if (stopping_) {
           return;
         }
+        if (alive_threads_ > desired_threads_.load()) {
+          --alive_threads_;
+          return;
+        }
         continue;
       }
-      task = std::move(tasks_.front());
+
+      entry = std::move(tasks_.front());
       tasks_.pop_front();
       ++active_tasks_;
     }
@@ -152,7 +256,7 @@ void ThreadPool::worker_loop(std::size_t index) {
     space_available_.notify_one();
 
     try {
-      task();
+      entry.task();
     } catch (...) {
       if (error_handler_) {
         try {
@@ -161,6 +265,8 @@ void ThreadPool::worker_loop(std::size_t index) {
         }
       }
     }
+
+    completed_tasks_.fetch_add(1, std::memory_order_relaxed);
 
     {
       std::lock_guard<std::mutex> lock(mutex_);
