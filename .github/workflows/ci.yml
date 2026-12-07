@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    name: Build (${{ matrix.compiler }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DCPPKIT_BUILD_TESTS=ON
+          -DCPPKIT_BUILD_EXAMPLES=ON
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    name: Sanitizers (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: asan-ubsan
+            sanitize: address,undefined
+          - name: tsan
+            sanitize: thread
+    steps:
+      - uses: actions/checkout@v4
+      - name: Relax ASLR for TSan
+        if: matrix.sanitize == 'thread'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCPPKIT_SANITIZE=${{ matrix.sanitize }}
+          -DCPPKIT_BUILD_TESTS=ON
+          -DCPPKIT_BUILD_EXAMPLES=OFF
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  shared:
+    name: Shared libraries
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DBUILD_SHARED_LIBS=ON
+          -DCPPKIT_BUILD_TESTS=ON
+          -DCPPKIT_BUILD_EXAMPLES=OFF
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  windows:
+    name: Windows (MSVC, select)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCPPKIT_NET_POLLER=select
+          -DCPPKIT_BUILD_TESTS=ON
+          -DCPPKIT_BUILD_EXAMPLES=ON
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+  install:
+    name: Install and consume
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCPPKIT_BUILD_TESTS=OFF
+          -DCPPKIT_BUILD_EXAMPLES=OFF
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Install
+        run: cmake --install build --prefix "$PWD/install"
+      - name: Configure package consumer
+        run: >
+          cmake -S tests/package -B build-consumer
+          -DCMAKE_PREFIX_PATH="$PWD/install"
+      - name: Build package consumer
+        run: cmake --build build-consumer -j "$(nproc)"
+      - name: Run package consumer
+        run: ./build-consumer/cppkit_package_consumer

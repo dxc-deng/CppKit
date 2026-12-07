@@ -1,0 +1,12 @@
+#pragma once
+
+#define CPPKIT_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define CPPKIT_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define CPPKIT_VERSION_PATCH @PROJECT_VERSION_PATCH@
+#define CPPKIT_VERSION_STRING "@PROJECT_VERSION@"
+
+namespace cppkit {
+
+inline constexpr const char* version_string() noexcept { return CPPKIT_VERSION_STRING; }
+
+}  // namespace cppkit

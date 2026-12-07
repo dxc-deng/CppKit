@@ -1,0 +1,32 @@
+if(NOT COMMAND cppkit_add_test)
+  include("${CMAKE_CURRENT_LIST_DIR}/../cmake/CppKitHelpers.cmake")
+endif()
+
+cppkit_add_test(cppkit_thread_pool_tests
+  SOURCES test_thread_pool.cpp
+  LIBS CppKit::cppkit)
+
+cppkit_add_test(cppkit_log_tests
+  SOURCES
+    log/test_logger.cpp
+    log/test_formatter.cpp
+    log/test_sinks.cpp
+    log/test_async_sink.cpp
+  LIBS CppKit::cppkit)
+
+cppkit_add_test(cppkit_coro_tests
+  SOURCES
+    coro/test_coro_core.cpp
+    coro/test_coro_cancel.cpp
+  LIBS CppKit::cppkit)
+
+cppkit_add_test(cppkit_net_tests
+  SOURCES
+    net/test_buffer.cpp
+    net/test_coro.cpp
+    net/test_coro_cancel.cpp
+    net/test_event_loop.cpp
+    net/test_inet_address.cpp
+    net/test_server_lifecycle.cpp
+    net/test_tcp_echo.cpp
+  LIBS CppKit::cppkit)

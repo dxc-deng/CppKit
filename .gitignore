@@ -1,0 +1,37 @@
+# Build output
+build/
+build-*/
+cmake-build-*/
+out/
+install/
+compile_commands.json
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
+CTestTestfile.cmake
+cmake_install.cmake
+Makefile
+generated/
+CppKitConfig.cmake
+CppKitConfigVersion.cmake
+CppKitTargets*.cmake
+Testing/
+
+# Logs produced by examples
+logs/
+*.log
+
+# Objects and libraries
+*.o
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.lib
+*.exe
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store

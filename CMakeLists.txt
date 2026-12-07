@@ -1,0 +1,187 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(CppKit VERSION 0.9.0 LANGUAGES CXX DESCRIPTION "C++ Development Kit")
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT WIN32)
+  message(FATAL_ERROR "CppKit supports Linux and Windows only.")
+endif()
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+include(cmake/CppKitHelpers.cmake)
+
+find_package(Threads REQUIRED)
+
+option(CPPKIT_BUILD_TESTS "Build CppKit tests" ${PROJECT_IS_TOP_LEVEL})
+option(CPPKIT_BUILD_EXAMPLES "Build CppKit examples" ${PROJECT_IS_TOP_LEVEL})
+set(CPPKIT_SANITIZE "" CACHE STRING "Comma-separated sanitizers, e.g. address,undefined")
+
+# Net poller backend. epoll is the default on Linux; select is the portable
+# backend and can be selected to validate the platform abstraction.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(_cppkit_default_poller "epoll")
+else()
+  set(_cppkit_default_poller "select")
+endif()
+set(CPPKIT_NET_POLLER "${_cppkit_default_poller}" CACHE STRING
+  "Net poller backend: epoll or select")
+if(NOT CPPKIT_NET_POLLER STREQUAL "epoll" AND NOT CPPKIT_NET_POLLER STREQUAL "select")
+  message(FATAL_ERROR "CPPKIT_NET_POLLER must be 'epoll' or 'select'")
+endif()
+if(WIN32 AND CPPKIT_NET_POLLER STREQUAL "epoll")
+  message(FATAL_ERROR "The epoll poller is only available on Linux")
+endif()
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+endif()
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(CPPKIT_SANITIZE)
+  if(MSVC)
+    if(NOT CPPKIT_SANITIZE STREQUAL "address")
+      message(FATAL_ERROR "MSVC only supports CPPKIT_SANITIZE=address")
+    endif()
+    # cl links the ASan runtime; link.exe does not accept /fsanitize.
+    add_compile_options(/fsanitize=address)
+  else()
+    string(REPLACE "," ";" CPPKIT_SANITIZERS "${CPPKIT_SANITIZE}")
+    string(REPLACE ";" "," CPPKIT_SANITIZE_FLAGS "${CPPKIT_SANITIZERS}")
+    add_compile_options(-fsanitize=${CPPKIT_SANITIZE_FLAGS} -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=${CPPKIT_SANITIZE_FLAGS})
+  endif()
+endif()
+
+if(MSVC)
+  add_compile_options(/utf-8)
+  add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+endif()
+
+set(CPPKIT_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${CPPKIT_GENERATED_INCLUDE_DIR}/cppkit")
+configure_file(
+  cmake/CppKitVersion.h.in
+  "${CPPKIT_GENERATED_INCLUDE_DIR}/cppkit/Version.h"
+  @ONLY)
+
+# One library. Public headers are grouped by component under include/cppkit/.
+set(CPPKIT_SOURCES
+  src/ThreadPool.cpp
+
+  src/log/AsyncSink.cpp
+  src/log/CallbackSink.cpp
+  src/log/ConsoleSink.cpp
+  src/log/FileSink.cpp
+  src/log/Formatter.cpp
+  src/log/LogConfig.cpp
+  src/log/LogLevel.cpp
+  src/log/LogRegistry.cpp
+  src/log/Logger.cpp
+  src/log/RotatingFileSink.cpp
+  src/log/Sink.cpp
+
+  src/coro/Cancel.cpp
+  src/coro/Task.cpp
+  src/coro/ThreadPoolRuntime.cpp
+
+  src/net/Acceptor.cpp
+  src/net/Buffer.cpp
+  src/net/Channel.cpp
+  src/net/Connector.cpp
+  src/net/CoroClient.cpp
+  src/net/CoroConnection.cpp
+  src/net/CoroServer.cpp
+  src/net/EventLoop.cpp
+  src/net/EventLoopThread.cpp
+  src/net/EventLoopThreadPool.cpp
+  src/net/InetAddress.cpp
+  src/net/Poller.cpp
+  src/net/SelectPoller.cpp
+  src/net/Socket.cpp
+  src/net/SocketsOps.cpp
+  src/net/TcpClient.cpp
+  src/net/TcpConnection.cpp
+  src/net/TcpServer.cpp
+  src/net/TimerId.cpp
+  src/net/TimerQueue.cpp
+)
+
+# epoll is Linux-only; the portable select backend covers Windows.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  list(APPEND CPPKIT_SOURCES src/net/EPollPoller.cpp)
+endif()
+
+add_library(cppkit ${CPPKIT_SOURCES})
+add_library(CppKit::cppkit ALIAS cppkit)
+
+if(CPPKIT_NET_POLLER STREQUAL "select")
+  target_compile_definitions(cppkit PUBLIC CPPKIT_NET_POLLER_SELECT=1)
+endif()
+
+target_compile_features(cppkit PUBLIC cxx_std_23)
+target_include_directories(cppkit PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<BUILD_INTERFACE:${CPPKIT_GENERATED_INCLUDE_DIR}>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(cppkit PUBLIC Threads::Threads)
+if(WIN32)
+  target_link_libraries(cppkit PUBLIC ws2_32)
+  target_compile_definitions(cppkit PUBLIC
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    _WIN32_WINNT=0x0A00)
+endif()
+set_target_properties(cppkit PROPERTIES
+  POSITION_INDEPENDENT_CODE ON
+  EXPORT_NAME cppkit)
+if(WIN32)
+  set_target_properties(cppkit PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+endif()
+if(BUILD_SHARED_LIBS)
+  set_target_properties(cppkit PROPERTIES
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR})
+endif()
+cppkit_set_warnings(cppkit)
+
+install(TARGETS cppkit
+  EXPORT CppKitTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES
+  "${CPPKIT_GENERATED_INCLUDE_DIR}/cppkit/Version.h"
+  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/cppkit)
+install(FILES README.md README.zh-CN.md LICENSE TODO.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
+
+install(EXPORT CppKitTargets
+  FILE CppKitTargets.cmake
+  NAMESPACE CppKit::
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CppKit)
+
+configure_package_config_file(
+  cmake/CppKitConfig.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/CppKitConfig.cmake
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CppKit)
+write_basic_package_version_file(
+  ${CMAKE_CURRENT_BINARY_DIR}/CppKitConfigVersion.cmake
+  VERSION ${PROJECT_VERSION}
+  COMPATIBILITY SameMajorVersion)
+install(FILES
+  ${CMAKE_CURRENT_BINARY_DIR}/CppKitConfig.cmake
+  ${CMAKE_CURRENT_BINARY_DIR}/CppKitConfigVersion.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CppKit)
+
+if(CPPKIT_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
+
+if(CPPKIT_BUILD_EXAMPLES)
+  add_subdirectory(examples)
+endif()

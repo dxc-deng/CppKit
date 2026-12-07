@@ -1,0 +1,288 @@
+# CppKit
+
+[English](README.md) | 简体中文
+
+CppKit 是一个面向 Linux 和 Windows 的小型 C++23 工具库，以单个库的形式提供
+四个组件：
+
+| 组件 | 公开头文件 | 命名空间 | 说明 |
+| --- | --- | --- | --- |
+| ThreadPool | `include/cppkit/ThreadPool.h` | `cppkit` | 通用固定大小线程池，支持有界/无界队列、future 和优雅关闭。 |
+| log | `include/cppkit/log` | `cppkit::log` | 结构化、线程安全的日志库，支持格式化字符串、可组合 sink、文件轮转和可选异步输出。 |
+| coro | `include/cppkit/coro` | `cppkit::coro` | 惰性 `Task<T>`、线程池 Runtime、Channel、信号量、Scope 和异步互斥锁。 |
+| net | `include/cppkit/net` | `cppkit::net` | epoll reactor、`EventLoop`、TCP 客户端/服务端、定时器和协程适配层。 |
+
+所有组件都编译进同一个 CMake target：`CppKit::cppkit`。内部依赖层次如下：
+
+```text
+ThreadPool   log
+
+coro    (使用 ThreadPool + log)
+    |
+net     (使用 coro + log)
+```
+
+公开头文件按组件分组：
+
+```cpp
+#include <cppkit/ThreadPool.h>
+#include <cppkit/log/Logging.h>
+#include <cppkit/coro/Task.h>
+#include <cppkit/net/TcpServer.h>
+```
+
+## 环境要求
+
+- Linux，或 Windows 10+（Winsock）
+- CMake 3.21+
+- 支持 `<format>` 和 `std::move_only_function` 的 C++23 编译器和标准库：
+  GCC 13+（libstdc++ 13+）、使用 libstdc++ 13+ 的 Clang，或
+  Visual Studio 2022 17.4+
+
+## 构建
+
+```bash
+cmake --preset debug
+cmake --build --preset debug
+ctest --preset debug
+```
+
+或者手动构建：
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+Windows 下默认使用 Visual Studio 生成器：
+
+```powershell
+cmake -S . -B build
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+也可以使用 `windows` preset：
+
+```powershell
+cmake --preset windows
+cmake --build --preset windows
+ctest --preset windows
+```
+
+### 选项
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `CPPKIT_BUILD_TESTS` | 顶层构建时为 `ON` | 是否构建测试。 |
+| `CPPKIT_BUILD_EXAMPLES` | 顶层构建时为 `ON` | 是否构建示例。 |
+| `CPPKIT_SANITIZE` | 空 | 逗号分隔的 sanitizer，例如 `address,undefined` 或 `thread`。MSVC 仅支持 `address`。 |
+| `CPPKIT_NET_POLLER` | Linux 下为 `epoll`，其他平台为 `select` | 网络 poller 后端：`epoll` 或 `select`。 |
+| `BUILD_SHARED_LIBS` | `OFF` | 构建共享库而不是静态库。 |
+
+### Presets
+
+`CMakePresets.json` 提供 `debug`、`release`、`asan`、`tsan`、`shared`、
+`select`、`ci` 和 `windows` 配置，以及对应的构建和测试 preset。
+
+```bash
+cmake --preset asan
+cmake --build --preset asan
+ctest --preset asan
+```
+
+## 安装与使用
+
+```bash
+cmake --preset release
+cmake --build --preset release
+cmake --install build/release --prefix /opt/cppkit
+```
+
+下游项目使用方式：
+
+```cmake
+find_package(CppKit CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE CppKit::cppkit)
+```
+
+## 线程池快速开始
+
+```cpp
+#include <cppkit/ThreadPool.h>
+
+int main() {
+  cppkit::ThreadPool::Options options;
+  options.thread_count = 4;
+  options.queue_capacity = 1024;
+  options.overflow = cppkit::ThreadPool::OverflowPolicy::k_block;
+
+  cppkit::ThreadPool pool(options);
+
+  auto future = pool.submit([](int value) { return value * 2; }, 21);
+  int result = future.get();  // 42
+
+  pool.post([] { /* 在 worker 线程执行 */ });
+  pool.wait_idle();
+  pool.shutdown(true);  // 排空队列中的任务
+}
+```
+
+`shutdown(false)` 会丢弃队列中的任务。`submit` 会通过返回的 future 传播异常。
+完整示例见 [examples/thread_pool.cpp](examples/thread_pool.cpp)。
+
+## TCP 服务端快速开始
+
+```cpp
+#include <cppkit/net/EventLoop.h>
+#include <cppkit/net/TcpServer.h>
+
+int main() {
+  cppkit::net::EventLoop loop;
+  cppkit::net::TcpServer::Options options;
+  options.thread_num = 4;
+  options.reuse_port = true;
+  options.backlog = 1024;
+
+  cppkit::net::TcpServer server(
+      &loop, cppkit::net::InetAddress("0.0.0.0", 9000), "Echo", options);
+
+  server.set_message_callback(
+      [](const cppkit::net::TcpConnectionPtr& connection, cppkit::net::Buffer* buffer,
+         cppkit::net::ReceiveTime) {
+        connection->send(buffer->view());
+        buffer->retrieve_all();
+      });
+
+  if (!server.start()) {
+    return 1;
+  }
+  loop.loop();
+
+  // 在各自 IO loop 上关闭活跃连接，并 join 线程池。
+  server.stop();
+}
+```
+
+`stop()` 是阻塞且幂等的；析构一个仍在运行的 server 会自动执行同样的关闭流程。
+`CoroServer` 也提供相同的 `stop()`。
+
+网络层使用平台抽象（`Platform.h`、`socket_t` 和可移植错误助手）以及两个 poller。
+Linux 默认使用 `epoll`，Windows 默认使用 `select`；可移植的 `select` 后端也可以
+在 Linux 上通过 `select` preset 或 `-DCPPKIT_NET_POLLER=select` 启用，并且会跑
+完整测试套件。`select` 受 `FD_SETSIZE` 限制，每次等待都要扫描全部描述符，因此
+面向可移植性和中小规模并发，而不是高性能网络。
+
+## 日志快速开始
+
+日志库没有宏。所有消息使用 `std::format` 语法，`logger->syserr()` /
+`logger->sysfatal()` 会自动追加当前 `errno`。
+
+```cpp
+#include <cppkit/log/Logging.h>
+
+#include <memory>
+
+int main() {
+  auto console = std::make_shared<cppkit::log::ConsoleSink>();
+  auto file = std::make_shared<cppkit::log::RotatingFileSink>(
+      "logs/app.log", 10 * 1024 * 1024, 5);
+
+  auto logger = cppkit::log::create_logger(
+      "app", {console, file}, cppkit::log::LogLevel::k_info);
+  cppkit::log::set_default_logger(logger);
+
+  logger->info("server started on port {}", 9000);
+  logger->warn("slow client id={}", 42);
+  logger->syserr("cannot open config");
+
+  cppkit::log::flush_all();
+}
+```
+
+用 `AsyncSink` 包裹 sink 即可开启异步文件输出：
+
+```cpp
+auto file = std::make_shared<cppkit::log::AsyncSink>(
+    std::make_shared<cppkit::log::RotatingFileSink>(
+        "logs/app.log", 10 * 1024 * 1024, 5));
+```
+
+默认 free function（`cppkit::log::info(...)`、`warn(...)`、`syserr(...)` 等）
+写入进程级默认 logger。可以通过 `get_logger("app")` 获取 logger，每个 logger
+可以有自己的级别、格式和 sink。
+
+完整 API 见 [include/cppkit/log/Logging.h](include/cppkit/log/Logging.h)，
+可运行示例见 [examples/log/logging.cpp](examples/log/logging.cpp)。
+
+## 协程快速开始
+
+`Task<T>` 是惰性的、只能移动。`spawn` 返回可取消、可 join 的
+`TaskHandle<T>`；`sync_wait` 会在非 Runtime 线程上阻塞等待任务完成。
+
+```cpp
+#include <cppkit/coro/Sleep.h>
+#include <cppkit/coro/Task.h>
+#include <cppkit/coro/ThreadPoolRuntime.h>
+
+#include <chrono>
+#include <iostream>
+
+using namespace cppkit::coro;
+using namespace std::chrono_literals;
+
+Task<int> compute(Runtime& runtime) {
+  co_await sleep_for(runtime, 10ms);
+  co_return 42;
+}
+
+int main() {
+  ThreadPoolRuntime runtime(2);
+
+  auto handle = spawn(runtime, compute(runtime));
+  // handle.cancel();  // 请求取消
+  std::cout << handle.join() << '\n';
+
+  std::cout << sync_wait(runtime, compute(runtime)) << '\n';
+}
+```
+
+取消基于 `std::stop_token`。异步原语默认使用当前 Task 的 token；
+`Channel`、`AsyncMutex`、`Semaphore`、`sleep_for` 以及 net 协程 await 也支持
+显式传入 token。被取消的操作会抛出 `coro::TaskCancelled`。剩余协程路线图见
+[TODO.md](TODO.md)。
+
+## 示例
+
+| 示例 | 说明 |
+| --- | --- |
+| `examples/thread_pool.cpp` | 线程池、future、有界队列 |
+| `examples/log/logging.cpp` | 日志、轮转文件、异步 sink |
+| `examples/net/echo_server.cpp`、`echo_client.cpp` | TCP echo |
+| `examples/net/timer.cpp` | EventLoop 定时器 |
+| `examples/coro/coro_echo_server.cpp`、`coro_echo_client.cpp` | 协程 echo |
+
+## 版本
+
+CMake 会生成并安装 `cppkit/Version.h`：
+
+```cpp
+#include <cppkit/Version.h>
+
+const char* version = cppkit::version_string();
+```
+
+## 平台
+
+CppKit 支持 Linux 和 Windows 10+：
+
+- Linux 使用 `epoll` poller 和 POSIX socket。
+- Windows 使用 Winsock 和可移植的 `select` poller。线程名使用
+  `SetThreadDescription`，ANSI 控制台颜色通过 virtual terminal processing 开启。
+- `select` 后端受 `FD_SETSIZE` 限制，每次等待都会扫描已注册集合。IOCP 后端是
+  后续面向大规模 Windows 服务端的可选方向。
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。

@@ -1,0 +1,296 @@
+# CppKit
+
+English | [简体中文](README.zh-CN.md)
+
+CppKit is a small C++23 toolkit for Linux and Windows, built as a single
+library with four grouped components:
+
+| Component | Public header | Namespace | Description |
+| --- | --- | --- | --- |
+| ThreadPool | `include/cppkit/ThreadPool.h` | `cppkit` | General-purpose fixed-size thread pool with bounded/unbounded queues, futures, and graceful shutdown. |
+| log | `include/cppkit/log` | `cppkit::log` | Structured, thread-safe logging with format strings, composable sinks, rotation, and optional async output. |
+| coro | `include/cppkit/coro` | `cppkit::coro` | Lazy `Task<T>`, thread-pool runtime, channels, semaphores, scopes, and async mutexes. |
+| net | `include/cppkit/net` | `cppkit::net` | epoll reactor, `EventLoop`, TCP client/server, timers, and coroutine adapters. |
+
+All components are compiled into the single CMake target `CppKit::cppkit`.
+Their internal layering is:
+
+```text
+ThreadPool   log
+
+coro    (uses ThreadPool + log)
+    |
+net     (uses coro + log)
+```
+
+Public headers stay grouped by component:
+
+```cpp
+#include <cppkit/ThreadPool.h>
+#include <cppkit/log/Logging.h>
+#include <cppkit/coro/Task.h>
+#include <cppkit/net/TcpServer.h>
+```
+
+## Requirements
+
+- Linux, or Windows 10+ with Winsock
+- CMake 3.21+
+- A C++23 compiler and standard library with `<format>` and
+  `std::move_only_function` support: GCC 13+ (libstdc++ 13+), Clang with
+  libstdc++ 13+, or Visual Studio 2022 17.4+
+
+## Build
+
+```bash
+cmake --preset debug
+cmake --build --preset debug
+ctest --preset debug
+```
+
+Or manually:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+On Windows, the Visual Studio generator is selected by default:
+
+```powershell
+cmake -S . -B build
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Or use the `windows` preset:
+
+```powershell
+cmake --preset windows
+cmake --build --preset windows
+ctest --preset windows
+```
+
+### Options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `CPPKIT_BUILD_TESTS` | `ON` when top-level | Build the test suite. |
+| `CPPKIT_BUILD_EXAMPLES` | `ON` when top-level | Build the examples. |
+| `CPPKIT_SANITIZE` | empty | Comma-separated sanitizers, e.g. `address,undefined` or `thread`. MSVC supports `address` only. |
+| `CPPKIT_NET_POLLER` | `epoll` on Linux, `select` elsewhere | Network poller backend: `epoll` or `select`. |
+| `BUILD_SHARED_LIBS` | `OFF` | Build shared libraries instead of static libraries. |
+
+### Presets
+
+`CMakePresets.json` provides `debug`, `release`, `asan`, `tsan`, `shared`,
+`select`, `ci`, and `windows` configurations with matching build and test
+presets.
+
+```bash
+cmake --preset asan
+cmake --build --preset asan
+ctest --preset asan
+```
+
+## Install and consume
+
+```bash
+cmake --preset release
+cmake --build --preset release
+cmake --install build/release --prefix /opt/cppkit
+```
+
+For a consumer:
+
+```cmake
+find_package(CppKit CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE CppKit::cppkit)
+```
+
+## Thread pool quick start
+
+```cpp
+#include <cppkit/ThreadPool.h>
+
+int main() {
+  cppkit::ThreadPool::Options options;
+  options.thread_count = 4;
+  options.queue_capacity = 1024;
+  options.overflow = cppkit::ThreadPool::OverflowPolicy::k_block;
+
+  cppkit::ThreadPool pool(options);
+
+  auto future = pool.submit([](int value) { return value * 2; }, 21);
+  int result = future.get();  // 42
+
+  pool.post([] { /* run on a worker thread */ });
+  pool.wait_idle();
+  pool.shutdown(true);  // drain queued tasks
+}
+```
+
+`shutdown(false)` discards queued tasks. `submit` propagates exceptions through
+the returned future. See [examples/thread_pool.cpp](examples/thread_pool.cpp).
+
+## TCP server quick start
+
+```cpp
+#include <cppkit/net/EventLoop.h>
+#include <cppkit/net/TcpServer.h>
+
+int main() {
+  cppkit::net::EventLoop loop;
+  cppkit::net::TcpServer::Options options;
+  options.thread_num = 4;
+  options.reuse_port = true;
+  options.backlog = 1024;
+
+  cppkit::net::TcpServer server(
+      &loop, cppkit::net::InetAddress("0.0.0.0", 9000), "Echo", options);
+
+  server.set_message_callback(
+      [](const cppkit::net::TcpConnectionPtr& connection, cppkit::net::Buffer* buffer,
+         cppkit::net::ReceiveTime) {
+        connection->send(buffer->view());
+        buffer->retrieve_all();
+      });
+
+  if (!server.start()) {
+    return 1;
+  }
+  loop.loop();
+
+  // Closes live connections on their I/O loops and joins the thread pool.
+  server.stop();
+}
+```
+
+`stop()` is blocking and idempotent; destroying a running server performs the
+same shutdown automatically. `CoroServer` exposes the same `stop()`.
+
+The network layer uses a platform abstraction (`Platform.h`, `socket_t`, and
+portable error helpers) and two pollers. The default is `epoll` on Linux and
+`select` on Windows; the portable `select` backend can also be selected on Linux
+with the `select` preset or `-DCPPKIT_NET_POLLER=select`, and runs the full test
+suite. `select` is limited by `FD_SETSIZE` and scans all descriptors on every
+wait, so it targets portability and small/medium concurrency rather than
+high-performance networking.
+
+## Logging quick start
+
+There are no logging macros. All messages use `std::format` syntax, and
+`logger->syserr()` / `logger->sysfatal()` append the current `errno`.
+
+```cpp
+#include <cppkit/log/Logging.h>
+
+#include <memory>
+
+int main() {
+  auto console = std::make_shared<cppkit::log::ConsoleSink>();
+  auto file = std::make_shared<cppkit::log::RotatingFileSink>(
+      "logs/app.log", 10 * 1024 * 1024, 5);
+
+  auto logger = cppkit::log::create_logger(
+      "app", {console, file}, cppkit::log::LogLevel::k_info);
+  cppkit::log::set_default_logger(logger);
+
+  logger->info("server started on port {}", 9000);
+  logger->warn("slow client id={}", 42);
+  logger->syserr("cannot open config");
+
+  cppkit::log::flush_all();
+}
+```
+
+Enable asynchronous file output by wrapping a sink:
+
+```cpp
+auto file = std::make_shared<cppkit::log::AsyncSink>(
+    std::make_shared<cppkit::log::RotatingFileSink>(
+        "logs/app.log", 10 * 1024 * 1024, 5));
+```
+
+The default free functions (`cppkit::log::info(...)`, `warn(...)`, `syserr(...)`,
+etc.) target the process-wide default logger. Loggers can be retrieved with
+`get_logger("app")`, and each logger can have its own level, pattern, and sinks.
+
+See [include/cppkit/log/Logging.h](include/cppkit/log/Logging.h)
+for the full API and [examples/log/logging.cpp](examples/log/logging.cpp) for a
+runnable example.
+
+## Coroutine quick start
+
+`Task<T>` is lazy and move-only. `spawn` returns a `TaskHandle<T>` that can be
+cancelled and joined; `sync_wait` blocks a non-runtime thread until completion.
+
+```cpp
+#include <cppkit/coro/Sleep.h>
+#include <cppkit/coro/Task.h>
+#include <cppkit/coro/ThreadPoolRuntime.h>
+
+#include <chrono>
+#include <iostream>
+
+using namespace cppkit::coro;
+using namespace std::chrono_literals;
+
+Task<int> compute(Runtime& runtime) {
+  co_await sleep_for(runtime, 10ms);
+  co_return 42;
+}
+
+int main() {
+  ThreadPoolRuntime runtime(2);
+
+  auto handle = spawn(runtime, compute(runtime));
+  // handle.cancel();  // requests cancellation
+  std::cout << handle.join() << '\n';
+
+  std::cout << sync_wait(runtime, compute(runtime)) << '\n';
+}
+```
+
+Cancellation uses `std::stop_token`. Async primitives default to the current
+Task token; `Channel`, `AsyncMutex`, `Semaphore`, `sleep_for`, and the net
+coroutine awaits also accept an explicit token. A cancelled operation throws
+`coro::TaskCancelled`. See [TODO.md](TODO.md) for the remaining coroutine
+roadmap.
+
+## Examples
+
+| Example | Description |
+| --- | --- |
+| `examples/thread_pool.cpp` | thread pool, futures, bounded queue |
+| `examples/log/logging.cpp` | logging, rotating file, async sink |
+| `examples/net/echo_server.cpp`, `echo_client.cpp` | TCP echo |
+| `examples/net/timer.cpp` | event-loop timers |
+| `examples/coro/coro_echo_server.cpp`, `coro_echo_client.cpp` | coroutine echo |
+
+## Version
+
+CMake generates and installs `cppkit/Version.h`:
+
+```cpp
+#include <cppkit/Version.h>
+
+const char* version = cppkit::version_string();
+```
+
+## Platform
+
+CppKit supports Linux and Windows 10+:
+
+- Linux uses the `epoll` poller and POSIX sockets.
+- Windows uses Winsock with the portable `select` poller. Thread names use
+  `SetThreadDescription`, and ANSI console colors are enabled through virtual
+  terminal processing.
+- The `select` backend is limited by `FD_SETSIZE` and scans the registered set
+  on every wait. An IOCP backend is a possible future addition for large-scale
+  Windows servers.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
