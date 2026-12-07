@@ -4,9 +4,11 @@
 #include <cppkit/net/Callbacks.h>
 #include <cppkit/net/InetAddress.h>
 #include <cppkit/net/Socket.h>
+#include <cppkit/net/TimerId.h>
 
 #include <any>
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -65,7 +67,18 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
     write_complete_callback_ = std::move(callback);
   }
   void set_high_water_mark_callback(HighWaterMarkCallback callback, size_t high_water_mark);
+  void set_low_water_mark_callback(LowWaterMarkCallback callback, size_t low_water_mark);
   void set_close_callback(CloseCallback callback) { close_callback_ = std::move(callback); }
+
+  // 0 disables the corresponding timeout. Must be called in the connection
+  // loop thread (typically before connect_established()).
+  void set_timeouts(std::chrono::milliseconds read_timeout,
+                    std::chrono::milliseconds idle_timeout,
+                    std::chrono::milliseconds write_timeout);
+
+  // 0 means unlimited. When appending would exceed the limit, the connection
+  // is closed instead of growing the output buffer without bound.
+  void set_max_output_buffer_size(size_t max_size) { max_output_buffer_size_ = max_size; }
 
   // Called by the owner (server/client) in the loop thread.
   void connect_established();
@@ -92,6 +105,16 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
   void shutdown_in_loop();
   void force_close_in_loop();
 
+  void refresh_idle_timer();
+  void arm_read_timer();
+  void arm_write_timer();
+  void cancel_timers();
+  void maybe_trigger_low_water_mark(size_t previous_size);
+
+  void handle_idle_timeout();
+  void handle_read_timeout();
+  void handle_write_timeout();
+
   EventLoop* loop_;
   const std::string name_;
   std::atomic<State> state_{State::k_connecting};
@@ -102,10 +125,19 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
   Buffer input_buffer_;
   Buffer output_buffer_;
   size_t high_water_mark_ = 64 * 1024 * 1024;
+  size_t low_water_mark_ = 0;
+  size_t max_output_buffer_size_ = 64 * 1024 * 1024;
+  std::chrono::milliseconds read_timeout_{0};
+  std::chrono::milliseconds idle_timeout_{0};
+  std::chrono::milliseconds write_timeout_{0};
+  TimerId idle_timer_;
+  TimerId read_timer_;
+  TimerId write_timer_;
   ConnectionCallback connection_callback_;
   MessageCallback message_callback_;
   WriteCompleteCallback write_complete_callback_;
   HighWaterMarkCallback high_water_mark_callback_;
+  LowWaterMarkCallback low_water_mark_callback_;
   CloseCallback close_callback_;
   std::any context_;
 };

@@ -6,7 +6,9 @@
 #include <cppkit/net/TcpConnection.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -38,6 +40,16 @@ class TcpServer {
     int thread_num = 0;
     bool reuse_port = false;
     int backlog = SOMAXCONN;
+    // 0 disables the corresponding timeout.
+    std::chrono::milliseconds read_timeout{0};
+    std::chrono::milliseconds idle_timeout{0};
+    std::chrono::milliseconds write_timeout{0};
+    // 0 means unlimited. The default caps a slow client at 64 MiB of queued
+    // output so one connection cannot exhaust server memory.
+    std::size_t max_output_buffer_size = 64 * 1024 * 1024;
+    // 0 keeps the system default. A small value makes write backpressure
+    // engage sooner (useful for tuning and tests).
+    int send_buffer_size = 0;
   };
 
   TcpServer(EventLoop* loop, const InetAddress& listen_address, std::string name = "TcpServer",
@@ -68,6 +80,14 @@ class TcpServer {
   void set_write_complete_callback(WriteCompleteCallback callback) {
     write_complete_callback_ = std::move(callback);
   }
+  void set_high_water_mark_callback(HighWaterMarkCallback callback, size_t high_water_mark) {
+    high_water_mark_callback_ = std::move(callback);
+    high_water_mark_ = high_water_mark;
+  }
+  void set_low_water_mark_callback(LowWaterMarkCallback callback, size_t low_water_mark) {
+    low_water_mark_callback_ = std::move(callback);
+    low_water_mark_ = low_water_mark;
+  }
   void set_thread_init_callback(ThreadInitCallback callback) {
     thread_init_callback_ = std::move(callback);
   }
@@ -86,11 +106,16 @@ class TcpServer {
 
   EventLoop* loop_;
   const std::string name_;
+  Options options_;
   std::unique_ptr<Acceptor> acceptor_;
   std::shared_ptr<EventLoopThreadPool> thread_pool_;
   ConnectionCallback connection_callback_;
   MessageCallback message_callback_;
   WriteCompleteCallback write_complete_callback_;
+  HighWaterMarkCallback high_water_mark_callback_;
+  LowWaterMarkCallback low_water_mark_callback_;
+  size_t high_water_mark_ = 64 * 1024 * 1024;
+  size_t low_water_mark_ = 0;
   ThreadInitCallback thread_init_callback_;
   std::atomic<bool> started_{false};
   std::atomic<bool> stopping_{false};

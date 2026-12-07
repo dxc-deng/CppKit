@@ -168,6 +168,28 @@ int main() {
 `stop()` 是阻塞且幂等的；析构一个仍在运行的 server 会自动执行同样的关闭流程。
 `CoroServer` 也提供相同的 `stop()`。
 
+### 超时与发送背压
+
+`TcpServer::Options` 还可以配置连接保护：
+
+```cpp
+cppkit::net::TcpServer::Options options;
+options.idle_timeout = std::chrono::seconds(60);    // 无读写进展
+options.read_timeout = std::chrono::seconds(30);    // 收到部分请求后未消费完
+options.write_timeout = std::chrono::seconds(30);   // 输出缓冲未排空
+options.max_output_buffer_size = 16 * 1024 * 1024;  // 默认 64 MiB，0 表示不限
+
+server.set_high_water_mark_callback(
+    [](const cppkit::net::TcpConnectionPtr&, std::size_t size) { /* ... */ },
+    8 * 1024 * 1024);
+server.set_low_water_mark_callback(
+    [](const cppkit::net::TcpConnectionPtr&, std::size_t size) { /* ... */ },
+    2 * 1024 * 1024);
+```
+
+超时为 `0` 表示禁用。输出缓冲超过硬上限会直接关闭连接。`read_timeout` 从收到
+一个请求的首字节开始计时，应用把输入缓冲消费完后取消。
+
 网络层使用平台抽象（`Platform.h`、`socket_t` 和可移植错误助手）以及两个 poller。
 Linux 默认使用 `epoll`，Windows 默认使用 `select`；可移植的 `select` 后端也可以
 在 Linux 上通过 `select` preset 或 `-DCPPKIT_NET_POLLER=select` 启用，并且会跑

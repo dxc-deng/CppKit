@@ -25,10 +25,11 @@ TcpServer::TcpServer(EventLoop* loop, const InetAddress& listen_address, std::st
                      Options options)
     : loop_(loop),
       name_(std::move(name)),
-      acceptor_(std::make_unique<Acceptor>(loop_, listen_address, options.reuse_port,
-                                           options.backlog)),
+      options_(std::move(options)),
+      acceptor_(std::make_unique<Acceptor>(loop_, listen_address, options_.reuse_port,
+                                           options_.backlog)),
       thread_pool_(std::make_shared<EventLoopThreadPool>(loop_, name_)) {
-  thread_pool_->set_thread_num(options.thread_num);
+  thread_pool_->set_thread_num(options_.thread_num);
   acceptor_->set_new_connection_callback(
       [this](socket_t sockfd, const InetAddress& peer_address) {
         new_connection(sockfd, peer_address);
@@ -159,6 +160,9 @@ void TcpServer::new_connection(socket_t sockfd, const InetAddress& peer_address)
 
   const std::string connection_name = name_ + "#" + std::to_string(next_connection_id_++);
   Socket socket(sockfd);
+  if (options_.send_buffer_size > 0) {
+    sockets::set_send_buffer_size(socket.fd(), options_.send_buffer_size);
+  }
   const InetAddress local_address = sockets::get_local_addr(socket.fd());
 
   auto connection = std::make_shared<TcpConnection>(io_loop, connection_name, std::move(socket),
@@ -166,6 +170,14 @@ void TcpServer::new_connection(socket_t sockfd, const InetAddress& peer_address)
   connection->set_connection_callback(connection_callback_);
   connection->set_message_callback(message_callback_);
   connection->set_write_complete_callback(write_complete_callback_);
+  connection->set_timeouts(options_.read_timeout, options_.idle_timeout, options_.write_timeout);
+  connection->set_max_output_buffer_size(options_.max_output_buffer_size);
+  if (high_water_mark_callback_) {
+    connection->set_high_water_mark_callback(high_water_mark_callback_, high_water_mark_);
+  }
+  if (low_water_mark_callback_) {
+    connection->set_low_water_mark_callback(low_water_mark_callback_, low_water_mark_);
+  }
   connection->set_close_callback(
       [this](const TcpConnectionPtr& conn) { remove_connection(conn); });
 

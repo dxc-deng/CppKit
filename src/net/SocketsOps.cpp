@@ -356,6 +356,10 @@ void set_tcp_no_delay(socket_t sockfd, bool on) {
   set_int_option(sockfd, IPPROTO_TCP, TCP_NODELAY, on ? 1 : 0, "setsockopt(TCP_NODELAY)");
 }
 
+void set_send_buffer_size(socket_t sockfd, int size) {
+  set_int_option(sockfd, SOL_SOCKET, SO_SNDBUF, size, "setsockopt(SO_SNDBUF)");
+}
+
 InetAddress get_local_addr(socket_t sockfd) {
   struct sockaddr_in address {};
   socklen_t length = static_cast<socklen_t>(sizeof(address));

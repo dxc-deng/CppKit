@@ -170,6 +170,29 @@ int main() {
 `stop()` is blocking and idempotent; destroying a running server performs the
 same shutdown automatically. `CoroServer` exposes the same `stop()`.
 
+### Timeouts and backpressure
+
+`TcpServer::Options` also configures per-connection protection:
+
+```cpp
+cppkit::net::TcpServer::Options options;
+options.idle_timeout = std::chrono::seconds(60);    // no read/write progress
+options.read_timeout = std::chrono::seconds(30);    // partial input never consumed
+options.write_timeout = std::chrono::seconds(30);   // output buffer never drained
+options.max_output_buffer_size = 16 * 1024 * 1024;  // default 64 MiB, 0 = unlimited
+
+server.set_high_water_mark_callback(
+    [](const cppkit::net::TcpConnectionPtr&, std::size_t size) { /* ... */ },
+    8 * 1024 * 1024);
+server.set_low_water_mark_callback(
+    [](const cppkit::net::TcpConnectionPtr&, std::size_t size) { /* ... */ },
+    2 * 1024 * 1024);
+```
+
+A timeout of `0` disables it. Exceeding the output-buffer limit closes the
+connection. `read_timeout` starts when the first byte of a partially received
+request arrives and is canceled once the application consumes all input.
+
 The network layer uses a platform abstraction (`Platform.h`, `socket_t`, and
 portable error helpers) and two pollers. The default is `epoll` on Linux and
 `select` on Windows; the portable `select` backend can also be selected on Linux

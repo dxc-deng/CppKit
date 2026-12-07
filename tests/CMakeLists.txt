@@ -29,4 +29,5 @@ cppkit_add_test(cppkit_net_tests
     net/test_inet_address.cpp
     net/test_server_lifecycle.cpp
     net/test_tcp_echo.cpp
+    net/test_timeouts.cpp
   LIBS CppKit::cppkit)

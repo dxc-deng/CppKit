@@ -57,6 +57,7 @@ void set_reuse_addr(socket_t sockfd, bool on);
 void set_reuse_port(socket_t sockfd, bool on);
 void set_keep_alive(socket_t sockfd, bool on);
 void set_tcp_no_delay(socket_t sockfd, bool on);
+void set_send_buffer_size(socket_t sockfd, int size);
 
 InetAddress get_local_addr(socket_t sockfd);
 InetAddress get_peer_addr(socket_t sockfd);

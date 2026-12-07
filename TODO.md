@@ -45,10 +45,21 @@
   安装和 package consumer 均已验证。
 - [ ] 可选：IOCP 后端（暂缓，select 已可用）。
 
-### Net 后续工作
+## Net — 连接超时与发送背压（已完成）
 
-- [ ] request/response 读取超时、idle timeout、写超时。
-- [ ] output buffer 硬上限与低水位回调。
+- `TcpServer::Options` 新增 `read_timeout`、`idle_timeout`、`write_timeout`、
+  `max_output_buffer_size` 和 `send_buffer_size`。
+- `TcpConnection` 增加三类定时器：
+  - idle：一段时间内没有读写进展；
+  - read：收到请求首字节后，应用未在期限内消费完输入；
+  - write：输出缓冲未在期限内排空。
+- 输出缓冲默认硬上限 64 MiB，超限关闭连接；`0` 表示不限制。
+- `TcpServer` 暴露高水位/低水位回调，`TcpConnection` 增加低水位回调。
+- `SocketsOps` 增加 `set_send_buffer_size`。
+- 新增测试覆盖 idle/read/write 超时、输出上限和低水位回调。
+
+## Net 后续工作
+
 - [ ] 已建立连接断开后的自动重连策略。
 - [ ] IPv6、异步 DNS、UDP、Unix domain socket、TLS。
 - [ ] accept/connection/队列指标。
