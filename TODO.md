@@ -58,9 +58,17 @@
 - `SocketsOps` 增加 `set_send_buffer_size`。
 - 新增测试覆盖 idle/read/write 超时、输出上限和低水位回调。
 
+## Net — 自动重连（已完成）
+
+- `TcpClient::set_auto_reconnect(enabled, delay, max_attempts)`。
+- 已建立连接关闭后按延迟重新连接；连接尝试失败时也会继续重试。
+- `max_attempts` 统计自上次显式 `connect()` 以来的重连次数：
+  `< 0` 无限，`0` 禁用。
+- 显式 `disconnect()` 会取消重连定时器并停止重连。
+- 新增测试：对端关闭后重连、显式 disconnect 不重连、达到最大次数后停止。
+
 ## Net 后续工作
 
-- [ ] 已建立连接断开后的自动重连策略。
 - [ ] IPv6、异步 DNS、UDP、Unix domain socket、TLS。
 - [ ] accept/connection/队列指标。
 - [ ] HTTP/WebSocket 协议层（可基于现有 TCP 层实现）。

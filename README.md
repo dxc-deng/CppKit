@@ -193,6 +193,20 @@ A timeout of `0` disables it. Exceeding the output-buffer limit closes the
 connection. `read_timeout` starts when the first byte of a partially received
 request arrives and is canceled once the application consumes all input.
 
+### Reconnect
+
+`TcpClient` can reconnect after an established connection is closed:
+
+```cpp
+cppkit::net::TcpClient client(&loop, address, "Client");
+client.set_auto_reconnect(true, std::chrono::seconds(1), 5);
+client.connect();
+```
+
+`max_attempts` counts reconnects since the last explicit `connect()`; `< 0`
+means unlimited and `0` disables reconnecting. Calling `disconnect()`
+explicitly always stops reconnect attempts.
+
 The network layer uses a platform abstraction (`Platform.h`, `socket_t`, and
 portable error helpers) and two pollers. The default is `epoll` on Linux and
 `select` on Windows; the portable `select` backend can also be selected on Linux

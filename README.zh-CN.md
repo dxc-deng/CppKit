@@ -190,6 +190,19 @@ server.set_low_water_mark_callback(
 超时为 `0` 表示禁用。输出缓冲超过硬上限会直接关闭连接。`read_timeout` 从收到
 一个请求的首字节开始计时，应用把输入缓冲消费完后取消。
 
+### 自动重连
+
+`TcpClient` 可以在已建立连接断开后自动重连：
+
+```cpp
+cppkit::net::TcpClient client(&loop, address, "Client");
+client.set_auto_reconnect(true, std::chrono::seconds(1), 5);
+client.connect();
+```
+
+`max_attempts` 表示自上次显式 `connect()` 以来的重连次数；`< 0` 表示无限，
+`0` 表示禁用。显式调用 `disconnect()` 总会停止重连。
+
 网络层使用平台抽象（`Platform.h`、`socket_t` 和可移植错误助手）以及两个 poller。
 Linux 默认使用 `epoll`，Windows 默认使用 `select`；可移植的 `select` 后端也可以
 在 Linux 上通过 `select` preset 或 `-DCPPKIT_NET_POLLER=select` 启用，并且会跑

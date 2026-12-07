@@ -3,6 +3,7 @@
 #include <cppkit/net/Callbacks.h>
 #include <cppkit/net/InetAddress.h>
 #include <cppkit/net/Socket.h>
+#include <cppkit/net/TimerId.h>
 
 #include <atomic>
 #include <chrono>
@@ -47,6 +48,20 @@ class TcpClient {
   void set_retry_delay(std::chrono::milliseconds delay);
   void set_max_retries(int max_retries);
 
+  // Reconnects after an established connection is closed. Set this before
+  // connect(). max_attempts is the total number of reconnects since the last
+  // explicit connect(): < 0 means unlimited, 0 disables reconnecting.
+  // An explicit disconnect() always stops reconnect attempts.
+  void set_auto_reconnect(bool enabled, std::chrono::milliseconds delay = std::chrono::seconds(1),
+                          int max_attempts = -1) {
+    auto_reconnect_ = enabled;
+    reconnect_delay_ = delay;
+    max_reconnect_attempts_ = max_attempts;
+    if (!enabled) {
+      reconnect_timer_.cancel();
+    }
+  }
+
   EventLoop* get_loop() const noexcept { return loop_; }
   const std::string& name() const noexcept { return name_; }
 
@@ -54,6 +69,7 @@ class TcpClient {
   void new_connection(Socket socket, const InetAddress& local_address,
                      const InetAddress& peer_address);
   void remove_connection(const TcpConnectionPtr& connection);
+  void schedule_reconnect();
 
   EventLoop* loop_;
   const std::string name_;
@@ -69,6 +85,11 @@ class TcpClient {
 
   std::atomic<bool> connect_{false};
   int next_connection_id_ = 1;
+  bool auto_reconnect_ = false;
+  std::chrono::milliseconds reconnect_delay_{1000};
+  int max_reconnect_attempts_ = -1;
+  int reconnect_attempts_ = 0;
+  TimerId reconnect_timer_;
 };
 
 }  // namespace cppkit::net

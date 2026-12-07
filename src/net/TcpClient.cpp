@@ -1,5 +1,6 @@
 #include <cppkit/net/TcpClient.h>
 
+#include <cppkit/log/Logger.h>
 #include <cppkit/net/Connector.h>
 #include <cppkit/net/EventLoop.h>
 #include <cppkit/net/TcpConnection.h>
@@ -20,6 +21,9 @@ TcpClient::TcpClient(EventLoop* loop, const InetAddress& server_address, std::st
     if (error_callback_) {
       error_callback_(error);
     }
+    if (connect_.load() && auto_reconnect_) {
+      schedule_reconnect();
+    }
   });
 }
 
@@ -39,11 +43,14 @@ TcpClient::~TcpClient() {
 
 void TcpClient::connect() {
   connect_.store(true);
+  reconnect_timer_.cancel();
+  reconnect_attempts_ = 0;
   connector_->start();
 }
 
 void TcpClient::disconnect() {
   connect_.store(false);
+  reconnect_timer_.cancel();
 
   TcpConnectionPtr connection;
   {
@@ -76,6 +83,8 @@ void TcpClient::new_connection(Socket socket, const InetAddress& local_address,
     return;
   }
 
+  reconnect_timer_.cancel();
+
   const std::string connection_name = name_ + "#" + std::to_string(next_connection_id_++);
   auto connection = std::make_shared<TcpConnection>(loop_, connection_name, std::move(socket),
                                                     local_address, peer_address);
@@ -95,15 +104,42 @@ void TcpClient::new_connection(Socket socket, const InetAddress& local_address,
 
 void TcpClient::remove_connection(const TcpConnectionPtr& connection) {
   loop_->assert_in_loop_thread();
+
+  bool was_current = false;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (connection_ == connection) {
       connection_.reset();
+      was_current = true;
     }
   }
 
   EventLoop* io_loop = connection->get_loop();
   io_loop->queue_in_loop([connection] { connection->connect_destroyed(); });
+
+  if (was_current) {
+    schedule_reconnect();
+  }
+}
+
+void TcpClient::schedule_reconnect() {
+  if (!connect_.load() || !auto_reconnect_ || !connector_) {
+    return;
+  }
+  if (max_reconnect_attempts_ >= 0 && reconnect_attempts_ >= max_reconnect_attempts_) {
+    ::cppkit::log::warn("TcpClient {} reconnect attempts exhausted", name_);
+    return;
+  }
+
+  ++reconnect_attempts_;
+  reconnect_timer_.cancel();
+  reconnect_timer_ = loop_->run_after(reconnect_delay_, [this] {
+    if (!connect_.load() || !auto_reconnect_) {
+      return;
+    }
+    connector_->stop();
+    connector_->start();
+  });
 }
 
 }  // namespace cppkit::net
