@@ -114,6 +114,8 @@ void TcpConnection::handle_read(ReceiveTime receive_time) {
   const bool input_was_empty = input_buffer_.readable_bytes() == 0;
   const io_size n = input_buffer_.read_fd(channel_->fd(), &saved_error);
   if (n > 0) {
+    bytes_read_.fetch_add(static_cast<std::uint64_t>(n), std::memory_order_relaxed);
+    notify_data(static_cast<std::uint64_t>(n), 0);
     refresh_idle_timer();
     if (input_was_empty) {
       arm_read_timer();
@@ -144,6 +146,8 @@ void TcpConnection::handle_write() {
   const io_size n =
       sockets::write(channel_->fd(), output_buffer_.peek(), output_buffer_.readable_bytes());
   if (n > 0) {
+    bytes_written_.fetch_add(static_cast<std::uint64_t>(n), std::memory_order_relaxed);
+    notify_data(0, static_cast<std::uint64_t>(n));
     const size_t previous_size = output_buffer_.readable_bytes();
     output_buffer_.retrieve(static_cast<size_t>(n));
     refresh_idle_timer();
@@ -263,6 +267,9 @@ void TcpConnection::send_in_loop(std::string_view message) {
     if (written >= 0) {
       remaining = message.size() - static_cast<size_t>(written);
       if (written > 0) {
+        bytes_written_.fetch_add(static_cast<std::uint64_t>(written),
+                                 std::memory_order_relaxed);
+        notify_data(0, static_cast<std::uint64_t>(written));
         refresh_idle_timer();
       }
       if (remaining == 0 && write_complete_callback_) {
@@ -483,6 +490,17 @@ void TcpConnection::handle_write_timeout() {
   }
   ::cppkit::log::warn("TcpConnection {} write timeout after {}ms", name_, write_timeout_.count());
   force_close();
+}
+
+void TcpConnection::notify_data(std::uint64_t read_bytes,
+                                std::uint64_t written_bytes) noexcept {
+  if (!data_observer_) {
+    return;
+  }
+  try {
+    data_observer_(read_bytes, written_bytes);
+  } catch (...) {
+  }
 }
 
 void TcpConnection::set_tcp_no_delay(bool on) {

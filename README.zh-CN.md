@@ -7,10 +7,10 @@ CppKit 是一个面向 Linux 和 Windows 的小型 C++23 工具库，以单个�
 
 | 组件 | 公开头文件 | 命名空间 | 说明 |
 | --- | --- | --- | --- |
-| ThreadPool | `include/cppkit/ThreadPool.h` | `cppkit` | 通用固定大小线程池，支持有界/无界队列、future 和优雅关闭。 |
+| ThreadPool | `include/cppkit/ThreadPool.h` | `cppkit` | 支持有界/无界队列、优先级、延迟任务、取消、指标和动态扩缩容的线程池。 |
 | log | `include/cppkit/log` | `cppkit::log` | 结构化、线程安全的日志库，支持格式化字符串、可组合 sink、文件轮转和可选异步输出。 |
 | coro | `include/cppkit/coro` | `cppkit::coro` | 惰性 `Task<T>`、线程池 Runtime、Channel、信号量、Scope 和异步互斥锁。 |
-| net | `include/cppkit/net` | `cppkit::net` | epoll reactor、`EventLoop`、TCP 客户端/服务端、定时器和协程适配层。 |
+| net | `include/cppkit/net` | `cppkit::net` | epoll/select reactor、TCP/UDP/Unix socket、IPv4/IPv6、定时器、指标和协程适配层。 |
 
 所有组件都编译进同一个 CMake target：`CppKit::cppkit`。内部依赖层次如下：
 
@@ -146,7 +146,19 @@ const cppkit::ThreadPoolMetrics metrics = pool.metrics();
 // thread_count、worker_count、pending/active/completed/rejected/cancelled
 ```
 
-被取消任务的 future 会抛出 `ThreadPoolCancelled`。
+被取消任务的 future 会抛出 `ThreadPoolCancelled`。任务还可以设置优先级、
+延迟执行或带 future 调度：
+
+```cpp
+pool.post(high_priority_task, cppkit::ThreadPool::Priority::k_high);
+
+const auto timer_id = pool.schedule_after(100ms, [] { /* ... */ });
+pool.cancel_timer(timer_id);
+
+auto future = pool.submit_after(250ms, [] { return 42; });
+```
+
+`Options::queue_policy` 可选 `k_fifo`（默认）或 `k_lifo`。
 
 ## TCP 服务端快速开始
 
@@ -212,6 +224,24 @@ server.set_low_water_mark_callback(
 ```cpp
 cppkit::net::InetAddress v6("::1", 9000);
 auto resolved = cppkit::net::InetAddress::resolve_async(pool, "example.com", 80);
+```
+
+`TcpServer::metrics()` 提供 accept/关闭/活跃连接数、收发字节数和事件循环中
+待处理任务数。
+
+UDP 与 Unix domain socket 作为底层原语提供：
+
+```cpp
+cppkit::net::UdpSocket udp;
+udp.bind(cppkit::net::InetAddress("127.0.0.1", 9000));
+udp.send_to("ping", cppkit::net::InetAddress("127.0.0.1", 9001));
+char buffer[64];
+cppkit::net::InetAddress peer;
+const auto n = udp.receive_from(buffer, sizeof(buffer), &peer);
+
+cppkit::net::UnixSocket unix_socket;
+unix_socket.bind(cppkit::net::UnixAddress("/tmp/cppkit.sock"));
+unix_socket.listen();
 ```
 
 ### 自动重连

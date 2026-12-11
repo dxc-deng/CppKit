@@ -1,6 +1,7 @@
 #include <cppkit/net/SocketsOps.h>
 
 #include <cppkit/net/InetAddress.h>
+#include <cppkit/net/UnixAddress.h>
 
 #include <cerrno>
 #include <cstdio>
@@ -179,6 +180,52 @@ socket_t create_nonblocking(int family) {
   return sockfd;
 }
 
+socket_t create_udp_nonblocking(int family) {
+  ensure_winsock();
+#ifdef _WIN32
+  const socket_t sockfd = ::socket(family, SOCK_DGRAM, IPPROTO_UDP);
+#else
+  const socket_t sockfd = ::socket(family, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+#endif
+  if (sockfd == k_invalid_socket) {
+    throw_system_error("socket");
+  }
+#ifdef _WIN32
+  try {
+    set_nonblocking(sockfd);
+  } catch (...) {
+    close(sockfd);
+    throw;
+  }
+#else
+  set_close_on_exec(sockfd);
+#endif
+  return sockfd;
+}
+
+socket_t create_unix_nonblocking() {
+  ensure_winsock();
+#ifdef _WIN32
+  const socket_t sockfd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+#else
+  const socket_t sockfd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+#endif
+  if (sockfd == k_invalid_socket) {
+    throw_system_error("socket");
+  }
+#ifdef _WIN32
+  try {
+    set_nonblocking(sockfd);
+  } catch (...) {
+    close(sockfd);
+    throw;
+  }
+#else
+  set_close_on_exec(sockfd);
+#endif
+  return sockfd;
+}
+
 void create_wakeup_pair(socket_t* read_end, socket_t* write_end) {
   ensure_winsock();
   *read_end = k_invalid_socket;
@@ -285,6 +332,12 @@ void bind(socket_t sockfd, const InetAddress& address) {
   }
 }
 
+void bind(socket_t sockfd, const UnixAddress& address) {
+  if (::bind(sockfd, address.get_sock_addr(), address.length()) < 0) {
+    throw_system_error("bind(AF_UNIX)");
+  }
+}
+
 void listen(socket_t sockfd, int backlog) {
   if (::listen(sockfd, backlog) < 0) {
     throw_system_error("listen");
@@ -323,6 +376,37 @@ int connect(socket_t sockfd, const InetAddress& address) {
   return ::connect(sockfd, address.get_sock_addr(), address.length());
 }
 
+int connect(socket_t sockfd, const UnixAddress& address) {
+  return ::connect(sockfd, address.get_sock_addr(), address.length());
+}
+
+socket_t accept(socket_t sockfd, UnixAddress* peer_address) {
+  sockaddr_un address{};
+  socklen_t length = static_cast<socklen_t>(sizeof(address));
+
+#ifdef _WIN32
+  const socket_t connfd = ::accept(sockfd, reinterpret_cast<sockaddr*>(&address), &length);
+#else
+  const socket_t connfd = ::accept4(sockfd, reinterpret_cast<sockaddr*>(&address), &length,
+                                    SOCK_NONBLOCK | SOCK_CLOEXEC);
+#endif
+  if (connfd == k_invalid_socket) {
+    return k_invalid_socket;
+  }
+#ifdef _WIN32
+  try {
+    set_nonblocking(connfd);
+  } catch (...) {
+    close(connfd);
+    throw;
+  }
+#endif
+  if (peer_address != nullptr) {
+    *peer_address = UnixAddress(reinterpret_cast<const sockaddr*>(&address), length);
+  }
+  return connfd;
+}
+
 void shutdown_write(socket_t sockfd) {
 #ifdef _WIN32
   constexpr int how = SD_SEND;
@@ -359,6 +443,10 @@ void set_send_buffer_size(socket_t sockfd, int size) {
   set_int_option(sockfd, SOL_SOCKET, SO_SNDBUF, size, "setsockopt(SO_SNDBUF)");
 }
 
+void set_broadcast(socket_t sockfd, bool on) {
+  set_int_option(sockfd, SOL_SOCKET, SO_BROADCAST, on ? 1 : 0, "setsockopt(SO_BROADCAST)");
+}
+
 InetAddress get_local_addr(socket_t sockfd) {
   sockaddr_storage address{};
   socklen_t length = static_cast<socklen_t>(sizeof(address));
@@ -375,6 +463,24 @@ InetAddress get_peer_addr(socket_t sockfd) {
     throw_system_error("getpeername");
   }
   return InetAddress(reinterpret_cast<const sockaddr*>(&address), length);
+}
+
+UnixAddress get_unix_local_addr(socket_t sockfd) {
+  sockaddr_un address{};
+  socklen_t length = static_cast<socklen_t>(sizeof(address));
+  if (::getsockname(sockfd, reinterpret_cast<sockaddr*>(&address), &length) < 0) {
+    throw_system_error("getsockname(AF_UNIX)");
+  }
+  return UnixAddress(reinterpret_cast<const sockaddr*>(&address), length);
+}
+
+UnixAddress get_unix_peer_addr(socket_t sockfd) {
+  sockaddr_un address{};
+  socklen_t length = static_cast<socklen_t>(sizeof(address));
+  if (::getpeername(sockfd, reinterpret_cast<sockaddr*>(&address), &length) < 0) {
+    throw_system_error("getpeername(AF_UNIX)");
+  }
+  return UnixAddress(reinterpret_cast<const sockaddr*>(&address), length);
 }
 
 io_size write(socket_t sockfd, const void* data, size_t len) {
@@ -396,6 +502,32 @@ io_size receive(socket_t sockfd, void* data, size_t len) {
 #else
   return ::recv(sockfd, data, len, 0);
 #endif
+}
+
+io_size send_to(socket_t sockfd, const void* data, size_t len, const InetAddress& address) {
+#ifdef _WIN32
+  return ::sendto(sockfd, static_cast<const char*>(data), static_cast<int>(len), 0,
+                  address.get_sock_addr(), address.length());
+#else
+  return ::sendto(sockfd, data, len, 0, address.get_sock_addr(), address.length());
+#endif
+}
+
+io_size receive_from(socket_t sockfd, void* data, size_t len, InetAddress* peer_address) {
+  sockaddr_storage address{};
+  socklen_t length = static_cast<socklen_t>(sizeof(address));
+
+#ifdef _WIN32
+  const int received = ::recvfrom(sockfd, static_cast<char*>(data), static_cast<int>(len), 0,
+                                  reinterpret_cast<sockaddr*>(&address), &length);
+#else
+  const io_size received =
+      ::recvfrom(sockfd, data, len, 0, reinterpret_cast<sockaddr*>(&address), &length);
+#endif
+  if (received >= 0 && peer_address != nullptr) {
+    *peer_address = InetAddress(reinterpret_cast<const sockaddr*>(&address), length);
+  }
+  return received;
 }
 
 }  // namespace cppkit::net::sockets

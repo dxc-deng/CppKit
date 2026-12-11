@@ -44,7 +44,7 @@ struct ThreadPoolRuntime::Impl {
   explicit Impl(std::size_t thread_count)
       : pool(cppkit::ThreadPool::Options{
             thread_count, 0, cppkit::ThreadPool::OverflowPolicy::k_block,
-            "cppkit-coro", {}}) {}
+            cppkit::ThreadPool::QueuePolicy::k_fifo, "cppkit-coro", {}}) {}
 
   std::mutex mutex;
   std::condition_variable timer_cv;

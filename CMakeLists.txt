@@ -108,6 +108,9 @@ set(CPPKIT_SOURCES
   src/net/TcpServer.cpp
   src/net/TimerId.cpp
   src/net/TimerQueue.cpp
+  src/net/UdpSocket.cpp
+  src/net/UnixAddress.cpp
+  src/net/UnixSocket.cpp
 )
 
 # epoll is Linux-only; the portable select backend covers Windows.

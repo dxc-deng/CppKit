@@ -46,6 +46,9 @@ class EventLoop : public coro::Runtime {
   void assert_in_loop_thread() const;
   bool is_looping() const noexcept { return looping_.load(std::memory_order_acquire); }
 
+  // Number of functors queued by other threads. Useful for metrics.
+  std::size_t pending_task_count() const;
+
   TimerId run_at(TimePoint when, TimerCallback callback);
   TimerId run_after(std::chrono::milliseconds delay, TimerCallback callback);
   TimerId run_every(std::chrono::milliseconds interval, TimerCallback callback);
@@ -81,7 +84,7 @@ class EventLoop : public coro::Runtime {
   std::unique_ptr<Channel> wakeup_channel_;
   std::unique_ptr<Poller> poller_;
   std::unique_ptr<TimerQueue> timer_queue_;
-  std::mutex mutex_;
+  mutable std::mutex mutex_;
   std::vector<Functor> pending_functors_;
   std::atomic<uint64_t> next_timer_id_{1};
   std::stop_source stop_source_;

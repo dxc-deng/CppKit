@@ -93,6 +93,7 @@ void TcpServer::stop() {
       }
       connections_.clear();
       connection_count_.store(0, std::memory_order_relaxed);
+      closed_connections_.fetch_add(connections.size(), std::memory_order_relaxed);
     };
 
     if (loop_->is_in_loop_thread()) {
@@ -154,6 +155,24 @@ InetAddress TcpServer::listen_address() const {
   return acceptor_->listen_address();
 }
 
+TcpServer::Metrics TcpServer::metrics() const {
+  std::size_t pending_tasks = loop_->pending_task_count();
+  for (EventLoop* io_loop : thread_pool_->get_all_loops()) {
+    if (io_loop != loop_) {
+      pending_tasks += io_loop->pending_task_count();
+    }
+  }
+
+  return Metrics{
+      accepted_connections_.load(std::memory_order_relaxed),
+      closed_connections_.load(std::memory_order_relaxed),
+      connection_count_.load(std::memory_order_relaxed),
+      bytes_received_.load(std::memory_order_relaxed),
+      bytes_sent_.load(std::memory_order_relaxed),
+      pending_tasks,
+  };
+}
+
 void TcpServer::new_connection(socket_t sockfd, const InetAddress& peer_address) {
   loop_->assert_in_loop_thread();
   EventLoop* io_loop = thread_pool_->get_next_loop();
@@ -178,11 +197,16 @@ void TcpServer::new_connection(socket_t sockfd, const InetAddress& peer_address)
   if (low_water_mark_callback_) {
     connection->set_low_water_mark_callback(low_water_mark_callback_, low_water_mark_);
   }
+  connection->set_data_observer([this](std::uint64_t read_bytes, std::uint64_t written_bytes) {
+    bytes_received_.fetch_add(read_bytes, std::memory_order_relaxed);
+    bytes_sent_.fetch_add(written_bytes, std::memory_order_relaxed);
+  });
   connection->set_close_callback(
       [this](const TcpConnectionPtr& conn) { remove_connection(conn); });
 
   connections_[connection_name] = connection;
   connection_count_.fetch_add(1, std::memory_order_relaxed);
+  accepted_connections_.fetch_add(1, std::memory_order_relaxed);
   io_loop->run_in_loop([connection] { connection->connect_established(); });
 }
 
@@ -195,6 +219,7 @@ void TcpServer::remove_connection_in_loop(const TcpConnectionPtr& connection) {
   const size_t removed = connections_.erase(connection->name());
   if (removed != 0) {
     connection_count_.fetch_sub(1, std::memory_order_relaxed);
+    closed_connections_.fetch_add(1, std::memory_order_relaxed);
   }
 
   EventLoop* io_loop = connection->get_loop();

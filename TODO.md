@@ -77,11 +77,21 @@
   实际地址长度工作。
 - 新增 IPv6 构造、相等性、异步解析、IPv6 socket bind 和 IPv6 echo 测试。
 
+## Net — UDP、Unix socket 与指标（已完成）
+
+- `UdpSocket`：非阻塞 IPv4/IPv6 UDP，`bind`、`send_to`、`receive_from`、
+  `set_broadcast`。
+- `UnixAddress` / `UnixSocket`：非阻塞 AF_UNIX 流式 socket、bind/listen/
+  accept/connect、收发和地址查询。
+- `TcpServer::metrics()`：accepted/closed/active 连接数、收发字节数、事件循环
+  待处理任务数。
+- `TcpConnection` 增加 `bytes_read()` / `bytes_written()` 和字节观察器。
+- 新增 UDP、IPv6 UDP、Unix socket 和服务器指标测试。
+
 ## Net 后续工作
 
-- [ ] UDP、Unix domain socket、TLS。
-- [ ] accept/connection/队列指标。
-- [ ] HTTP/WebSocket 协议层（可基于现有 TCP 层实现）。
+- [ ] TLS。
+- [ ] HTTP/WebSocket 协议层（可基于现有 TCP/UDP/Unix socket 实现）。
 
 ## 通用线程池 — 已完成
 
@@ -93,9 +103,15 @@
 
 ### 线程池后续
 
-- [ ] 可选任务优先级 / FIFO 与 LIFO 策略。
 - [ ] worker 之间的 work stealing。
-- [ ] 线程池内的延迟任务 / deadline 调度。
+
+## ThreadPool — 延迟任务与优先级（已完成）
+
+- [x] `Priority::k_low/k_normal/k_high` 与三队列调度。
+- [x] `QueuePolicy::k_fifo/k_lifo`。
+- [x] `schedule_after()` / `cancel_timer()` / `submit_after()`。
+- [x] 延迟任务使用独立定时器线程，按需启动。
+- [x] 新增延迟、取消、优先级、LIFO 测试。
 
 ## Coro P0 — 已完成
 

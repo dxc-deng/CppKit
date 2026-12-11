@@ -9,6 +9,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -50,6 +51,15 @@ class TcpServer {
     // 0 keeps the system default. A small value makes write backpressure
     // engage sooner (useful for tuning and tests).
     int send_buffer_size = 0;
+  };
+
+  struct Metrics {
+    std::uint64_t accepted_connections = 0;
+    std::uint64_t closed_connections = 0;
+    std::size_t active_connections = 0;
+    std::uint64_t bytes_received = 0;
+    std::uint64_t bytes_sent = 0;
+    std::size_t pending_tasks = 0;
   };
 
   TcpServer(EventLoop* loop, const InetAddress& listen_address, std::string name = "TcpServer",
@@ -99,6 +109,9 @@ class TcpServer {
   // Number of live connections. Can be read from any thread.
   size_t connection_count() const noexcept { return connection_count_.load(); }
 
+  // Cumulative counters plus a point-in-time snapshot of queued loop tasks.
+  Metrics metrics() const;
+
  private:
   void new_connection(socket_t sockfd, const InetAddress& peer_address);
   void remove_connection(const TcpConnectionPtr& connection);
@@ -121,6 +134,10 @@ class TcpServer {
   std::atomic<bool> stopping_{false};
   std::atomic<bool> stopped_{false};
   std::atomic<size_t> connection_count_{0};
+  std::atomic<std::uint64_t> accepted_connections_{0};
+  std::atomic<std::uint64_t> closed_connections_{0};
+  std::atomic<std::uint64_t> bytes_received_{0};
+  std::atomic<std::uint64_t> bytes_sent_{0};
   std::mutex stop_mutex_;
   std::condition_variable stop_cv_;
   int next_connection_id_ = 1;

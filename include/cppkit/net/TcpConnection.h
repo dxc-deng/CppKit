@@ -9,6 +9,7 @@
 #include <any>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -44,6 +45,12 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
   // Bytes waiting in the output buffer. Loop thread only.
   size_t output_buffer_size() const noexcept { return output_buffer_.readable_bytes(); }
 
+  // Total bytes read from / written to the socket.
+  std::uint64_t bytes_read() const noexcept { return bytes_read_.load(std::memory_order_relaxed); }
+  std::uint64_t bytes_written() const noexcept {
+    return bytes_written_.load(std::memory_order_relaxed);
+  }
+
   void send(std::string_view message);
   void send(const void* data, size_t len);
 
@@ -65,6 +72,9 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
   void set_message_callback(MessageCallback callback) { message_callback_ = std::move(callback); }
   void set_write_complete_callback(WriteCompleteCallback callback) {
     write_complete_callback_ = std::move(callback);
+  }
+  void set_data_observer(std::function<void(std::uint64_t, std::uint64_t)> observer) {
+    data_observer_ = std::move(observer);
   }
   void set_high_water_mark_callback(HighWaterMarkCallback callback, size_t high_water_mark);
   void set_low_water_mark_callback(LowWaterMarkCallback callback, size_t low_water_mark);
@@ -115,6 +125,8 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
   void handle_read_timeout();
   void handle_write_timeout();
 
+  void notify_data(std::uint64_t read_bytes, std::uint64_t written_bytes) noexcept;
+
   EventLoop* loop_;
   const std::string name_;
   std::atomic<State> state_{State::k_connecting};
@@ -133,11 +145,14 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
   TimerId idle_timer_;
   TimerId read_timer_;
   TimerId write_timer_;
+  std::atomic<std::uint64_t> bytes_read_{0};
+  std::atomic<std::uint64_t> bytes_written_{0};
   ConnectionCallback connection_callback_;
   MessageCallback message_callback_;
   WriteCompleteCallback write_complete_callback_;
   HighWaterMarkCallback high_water_mark_callback_;
   LowWaterMarkCallback low_water_mark_callback_;
+  std::function<void(std::uint64_t, std::uint64_t)> data_observer_;
   CloseCallback close_callback_;
   std::any context_;
 };

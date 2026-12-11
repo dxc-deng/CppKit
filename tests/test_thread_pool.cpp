@@ -337,3 +337,94 @@ TEST(ThreadPool, DynamicScaling) {
   pool.wait_idle();
   EXPECT_EQ(count.load(), 50);
 }
+
+TEST(ThreadPool, ScheduleAfterRunsTask) {
+  ThreadPool pool(2);
+  std::promise<void> done;
+  auto future = done.get_future();
+
+  const std::uint64_t id = pool.schedule_after(20ms, [&] { done.set_value(); });
+  EXPECT_TRUE(id != 0);
+  if (future.wait_for(2s) != std::future_status::ready) {
+    throw std::runtime_error("timeout waiting for scheduled task");
+  }
+  future.get();
+}
+
+TEST(ThreadPool, CancelScheduledTask) {
+  ThreadPool pool(1);
+  std::atomic<bool> ran{false};
+
+  const std::uint64_t id = pool.schedule_after(100ms, [&] { ran.store(true); });
+  EXPECT_TRUE(id != 0);
+  EXPECT_TRUE(pool.cancel_timer(id));
+
+  std::this_thread::sleep_for(150ms);
+  EXPECT_FALSE(ran.load());
+}
+
+TEST(ThreadPool, SubmitAfterReturnsValue) {
+  ThreadPool pool(2);
+  auto future = pool.submit_after(10ms, [] { return 21; });
+  EXPECT_EQ(future.get(), 21);
+}
+
+TEST(ThreadPool, PriorityOrdering) {
+  ThreadPool pool(1);
+  std::promise<void> gate;
+  auto gate_future = gate.get_future();
+  std::promise<void> started;
+  auto started_future = started.get_future();
+
+  EXPECT_TRUE(pool.post([&] {
+    started.set_value();
+    gate_future.wait();
+  }));
+  if (started_future.wait_for(2s) != std::future_status::ready) {
+    throw std::runtime_error("timeout waiting for worker to start");
+  }
+
+  std::vector<int> order;
+  EXPECT_TRUE(pool.post([&] { order.push_back(1); }, ThreadPool::Priority::k_low));
+  EXPECT_TRUE(pool.post([&] { order.push_back(3); }, ThreadPool::Priority::k_high));
+  EXPECT_TRUE(pool.post([&] { order.push_back(2); }, ThreadPool::Priority::k_normal));
+
+  gate.set_value();
+  pool.wait_idle();
+
+  EXPECT_EQ(order.size(), std::size_t{3});
+  EXPECT_EQ(order[0], 3);
+  EXPECT_EQ(order[1], 2);
+  EXPECT_EQ(order[2], 1);
+}
+
+TEST(ThreadPool, LifoQueuePolicy) {
+  ThreadPool::Options options;
+  options.thread_count = 1;
+  options.queue_policy = ThreadPool::QueuePolicy::k_lifo;
+  ThreadPool pool(options);
+
+  std::promise<void> gate;
+  auto gate_future = gate.get_future();
+  std::promise<void> started;
+  auto started_future = started.get_future();
+
+  EXPECT_TRUE(pool.post([&] {
+    started.set_value();
+    gate_future.wait();
+  }));
+  if (started_future.wait_for(2s) != std::future_status::ready) {
+    throw std::runtime_error("timeout waiting for worker to start");
+  }
+
+  std::vector<int> order;
+  EXPECT_TRUE(pool.post([&] { order.push_back(1); }));
+  EXPECT_TRUE(pool.post([&] { order.push_back(2); }));
+
+  gate.set_value();
+  pool.wait_idle();
+
+  EXPECT_EQ(order.size(), std::size_t{2});
+  EXPECT_EQ(order[0], 2);
+  EXPECT_EQ(order[1], 1);
+}

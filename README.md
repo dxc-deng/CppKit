@@ -7,10 +7,10 @@ library with four grouped components:
 
 | Component | Public header | Namespace | Description |
 | --- | --- | --- | --- |
-| ThreadPool | `include/cppkit/ThreadPool.h` | `cppkit` | General-purpose fixed-size thread pool with bounded/unbounded queues, futures, and graceful shutdown. |
+| ThreadPool | `include/cppkit/ThreadPool.h` | `cppkit` | Thread pool with bounded/unbounded queues, priorities, delayed tasks, cancellation, metrics, and dynamic scaling. |
 | log | `include/cppkit/log` | `cppkit::log` | Structured, thread-safe logging with format strings, composable sinks, rotation, and optional async output. |
 | coro | `include/cppkit/coro` | `cppkit::coro` | Lazy `Task<T>`, thread-pool runtime, channels, semaphores, scopes, and async mutexes. |
-| net | `include/cppkit/net` | `cppkit::net` | epoll reactor, `EventLoop`, TCP client/server, timers, and coroutine adapters. |
+| net | `include/cppkit/net` | `cppkit::net` | epoll/select reactor, TCP/UDP/Unix sockets, IPv4/IPv6, timers, metrics, and coroutine adapters. |
 
 All components are compiled into the single CMake target `CppKit::cppkit`.
 Their internal layering is:
@@ -148,7 +148,19 @@ const cppkit::ThreadPoolMetrics metrics = pool.metrics();
 // thread_count, worker_count, pending/active/completed/rejected/cancelled
 ```
 
-A cancelled task's future throws `ThreadPoolCancelled`.
+A cancelled task's future throws `ThreadPoolCancelled`. Tasks can also be
+prioritized, delayed, or scheduled with a future:
+
+```cpp
+pool.post(high_priority_task, cppkit::ThreadPool::Priority::k_high);
+
+const auto timer_id = pool.schedule_after(100ms, [] { /* ... */ });
+pool.cancel_timer(timer_id);
+
+auto future = pool.submit_after(250ms, [] { return 42; });
+```
+
+`Options::queue_policy` can be `k_fifo` (default) or `k_lifo`.
 
 ## TCP server quick start
 
@@ -215,6 +227,24 @@ request arrives and is canceled once the application consumes all input.
 ```cpp
 cppkit::net::InetAddress v6("::1", 9000);
 auto resolved = cppkit::net::InetAddress::resolve_async(pool, "example.com", 80);
+```
+
+`TcpServer::metrics()` reports accepted/closed/active connections, bytes
+received/sent, and tasks currently queued in the event loops.
+
+UDP and Unix domain sockets are available as low-level primitives:
+
+```cpp
+cppkit::net::UdpSocket udp;
+udp.bind(cppkit::net::InetAddress("127.0.0.1", 9000));
+udp.send_to("ping", cppkit::net::InetAddress("127.0.0.1", 9001));
+char buffer[64];
+cppkit::net::InetAddress peer;
+const auto n = udp.receive_from(buffer, sizeof(buffer), &peer);
+
+cppkit::net::UnixSocket unix_socket;
+unix_socket.bind(cppkit::net::UnixAddress("/tmp/cppkit.sock"));
+unix_socket.listen();
 ```
 
 ### Reconnect

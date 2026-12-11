@@ -109,6 +109,11 @@ bool EventLoop::is_in_loop_thread() const noexcept {
   return thread_id_ == std::this_thread::get_id();
 }
 
+std::size_t EventLoop::pending_task_count() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return pending_functors_.size();
+}
+
 void EventLoop::assert_in_loop_thread() const {
   if (!is_in_loop_thread()) {
     ::cppkit::log::fatal("EventLoop {} was created in thread {}, current thread is {}",
