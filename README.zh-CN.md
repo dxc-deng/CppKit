@@ -3,7 +3,7 @@
 [English](README.md) | 简体中文
 
 CppKit 是一个面向 Linux 和 Windows 的小型 C++23 工具库，以单个库的形式提供
-四个组件：
+五个组件：
 
 | 组件 | 公开头文件 | 命名空间 | 说明 |
 | --- | --- | --- | --- |
@@ -11,6 +11,7 @@ CppKit 是一个面向 Linux 和 Windows 的小型 C++23 工具库，以单个�
 | log | `include/cppkit/log` | `cppkit::log` | 结构化、线程安全的日志库，支持格式化字符串、可组合 sink、文件轮转和可选异步输出。 |
 | coro | `include/cppkit/coro` | `cppkit::coro` | 惰性 `Task<T>`、线程池 Runtime、Channel、信号量、Scope 和异步互斥锁。 |
 | net | `include/cppkit/net` | `cppkit::net` | epoll/select reactor、TCP/UDP/Unix socket、IPv4/IPv6、定时器、指标和协程适配层。 |
+| http | `include/cppkit/http` | `cppkit::http` | HTTP/1.1 解析器、序列化、同步客户端，以及支持路由和 keep-alive 的服务端。 |
 
 所有组件都编译进同一个 CMake target：`CppKit::cppkit`。内部依赖层次如下：
 
@@ -20,6 +21,8 @@ ThreadPool   log
 coro    (使用 ThreadPool + log)
     |
 net     (使用 coro + log)
+    |
+http    (使用 net + log)
 ```
 
 公开头文件按组件分组：
@@ -244,6 +247,49 @@ unix_socket.bind(cppkit::net::UnixAddress("/tmp/cppkit.sock"));
 unix_socket.listen();
 ```
 
+## HTTP 快速开始
+
+`HttpServer` 和 `HttpClient` 实现 HTTP/1.1：请求/响应解析、Content-Length 与
+chunked body、keep-alive、HEAD 和精确路径路由。不包含 TLS，使用 `http://` URL。
+
+```cpp
+#include <cppkit/http/HttpClient.h>
+#include <cppkit/http/HttpServer.h>
+#include <cppkit/net/EventLoop.h>
+#include <cppkit/net/InetAddress.h>
+
+int main() {
+  cppkit::net::EventLoop loop;
+  cppkit::http::HttpServer server(
+      &loop, cppkit::net::InetAddress("127.0.0.1", 8080), "Example");
+
+  server.add_route("/hello",
+                   [](const cppkit::http::HttpRequest&, cppkit::http::HttpResponse& response) {
+                     response.body = "hello\n";
+                     response.headers.set("Content-Type", "text/plain");
+                   });
+
+  server.add_route(cppkit::http::Method::k_post, "/echo",
+                   [](const cppkit::http::HttpRequest& request,
+                      cppkit::http::HttpResponse& response) {
+                     response.body = request.body;
+                   });
+
+  if (!server.start()) {
+    return 1;
+  }
+  loop.loop();
+  server.stop();
+}
+
+// 客户端：
+// cppkit::http::HttpClient client;
+// const auto response = client.get("http://127.0.0.1:8080/hello");
+```
+
+示例见 [examples/http/http_server.cpp](examples/http/http_server.cpp) 和
+[examples/http/http_client.cpp](examples/http/http_client.cpp)。
+
 ### 自动重连
 
 `TcpClient` 可以在已建立连接断开后自动重连：
@@ -367,6 +413,7 @@ if (!value) {
 | `examples/net/echo_server.cpp`、`echo_client.cpp` | TCP echo |
 | `examples/net/timer.cpp` | EventLoop 定时器 |
 | `examples/coro/coro_echo_server.cpp`、`coro_echo_client.cpp` | 协程 echo |
+| `examples/http/http_server.cpp`、`http_client.cpp` | HTTP 服务端/客户端 |
 
 ## 版本
 

@@ -91,7 +91,8 @@
 ## Net 后续工作
 
 - [ ] TLS。
-- [ ] HTTP/WebSocket 协议层（可基于现有 TCP/UDP/Unix socket 实现）。
+- [ ] WebSocket 协议层。
+- [ ] HTTP chunked 响应流式输出、连接池、HTTP/2。
 
 ## 通用线程池 — 已完成
 
@@ -142,6 +143,18 @@
 - [x] `TaskHandle` 支持 `co_await`，结果由 Runtime 投递。
 - [x] 补充 CoroClient 连接取消测试；EventLoop `request_stop` 测试已有覆盖。
 - [x] 新增组合器、Scope、TaskHandle、Channel 关闭原因测试。
+
+## HTTP/1.1 — 已完成
+
+- 增量 HTTP/1.1 请求/响应解析器：Content-Length、chunked、close-delimited
+  body、keep-alive、HEAD、大小限制。
+- 请求/响应序列化器，自动补齐 Content-Length/Connection，拒绝 header 注入。
+- `HttpServer`：基于 `TcpServer`，精确路径路由、按方法路由、fallback、404/405、
+  异常转 500、keep-alive、Date/Server 头。
+- `HttpClient`：同步 HTTP/1.1 客户端，支持 GET/POST/自定义方法、IPv4/IPv6 URL、
+  超时、chunked/Content-Length 响应。
+- 新增解析器、序列化、server/client 集成测试。
+- 示例：`examples/http/http_server.cpp`、`http_client.cpp`。
 
 ## P2 — 进阶
 

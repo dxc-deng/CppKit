@@ -29,3 +29,11 @@ cppkit_add_example(coro_echo_server
 cppkit_add_example(coro_echo_client
   SOURCES coro/coro_echo_client.cpp
   LIBS CppKit::cppkit)
+
+cppkit_add_example(http_server_example
+  SOURCES http/http_server.cpp
+  LIBS CppKit::cppkit)
+
+cppkit_add_example(http_client_example
+  SOURCES http/http_client.cpp
+  LIBS CppKit::cppkit)

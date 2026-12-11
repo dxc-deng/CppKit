@@ -3,7 +3,7 @@
 English | [简体中文](README.zh-CN.md)
 
 CppKit is a small C++23 toolkit for Linux and Windows, built as a single
-library with four grouped components:
+library with five grouped components:
 
 | Component | Public header | Namespace | Description |
 | --- | --- | --- | --- |
@@ -11,6 +11,7 @@ library with four grouped components:
 | log | `include/cppkit/log` | `cppkit::log` | Structured, thread-safe logging with format strings, composable sinks, rotation, and optional async output. |
 | coro | `include/cppkit/coro` | `cppkit::coro` | Lazy `Task<T>`, thread-pool runtime, channels, semaphores, scopes, and async mutexes. |
 | net | `include/cppkit/net` | `cppkit::net` | epoll/select reactor, TCP/UDP/Unix sockets, IPv4/IPv6, timers, metrics, and coroutine adapters. |
+| http | `include/cppkit/http` | `cppkit::http` | HTTP/1.1 parser, serializer, synchronous client, and server with routing and keep-alive. |
 
 All components are compiled into the single CMake target `CppKit::cppkit`.
 Their internal layering is:
@@ -21,6 +22,8 @@ ThreadPool   log
 coro    (uses ThreadPool + log)
     |
 net     (uses coro + log)
+    |
+http    (uses net + log)
 ```
 
 Public headers stay grouped by component:
@@ -247,6 +250,50 @@ unix_socket.bind(cppkit::net::UnixAddress("/tmp/cppkit.sock"));
 unix_socket.listen();
 ```
 
+## HTTP quick start
+
+`HttpServer` and `HttpClient` implement HTTP/1.1: request/response parsing,
+Content-Length and chunked bodies, keep-alive, HEAD, and exact-path routing.
+TLS is not included; use `http://` URLs.
+
+```cpp
+#include <cppkit/http/HttpClient.h>
+#include <cppkit/http/HttpServer.h>
+#include <cppkit/net/EventLoop.h>
+#include <cppkit/net/InetAddress.h>
+
+int main() {
+  cppkit::net::EventLoop loop;
+  cppkit::http::HttpServer server(
+      &loop, cppkit::net::InetAddress("127.0.0.1", 8080), "Example");
+
+  server.add_route("/hello",
+                   [](const cppkit::http::HttpRequest&, cppkit::http::HttpResponse& response) {
+                     response.body = "hello\n";
+                     response.headers.set("Content-Type", "text/plain");
+                   });
+
+  server.add_route(cppkit::http::Method::k_post, "/echo",
+                   [](const cppkit::http::HttpRequest& request,
+                      cppkit::http::HttpResponse& response) {
+                     response.body = request.body;
+                   });
+
+  if (!server.start()) {
+    return 1;
+  }
+  loop.loop();
+  server.stop();
+}
+
+// Client side:
+// cppkit::http::HttpClient client;
+// const auto response = client.get("http://127.0.0.1:8080/hello");
+```
+
+See [examples/http/http_server.cpp](examples/http/http_server.cpp) and
+[examples/http/http_client.cpp](examples/http/http_client.cpp).
+
 ### Reconnect
 
 `TcpClient` can reconnect after an established connection is closed:
@@ -376,6 +423,7 @@ if (!value) {
 | `examples/net/echo_server.cpp`, `echo_client.cpp` | TCP echo |
 | `examples/net/timer.cpp` | event-loop timers |
 | `examples/coro/coro_echo_server.cpp`, `coro_echo_client.cpp` | coroutine echo |
+| `examples/http/http_server.cpp`, `http_client.cpp` | HTTP server/client |
 
 ## Version
 

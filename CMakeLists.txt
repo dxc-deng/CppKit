@@ -88,6 +88,12 @@ set(CPPKIT_SOURCES
   src/coro/Task.cpp
   src/coro/ThreadPoolRuntime.cpp
 
+  src/http/HttpClient.cpp
+  src/http/HttpParser.cpp
+  src/http/HttpSerializer.cpp
+  src/http/HttpServer.cpp
+  src/http/HttpTypes.cpp
+
   src/net/Acceptor.cpp
   src/net/Buffer.cpp
   src/net/Channel.cpp

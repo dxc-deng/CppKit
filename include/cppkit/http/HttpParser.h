@@ -1,0 +1,77 @@
+#pragma once
+
+#include <cppkit/http/HttpTypes.h>
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+
+namespace cppkit::http {
+
+enum class ParseState {
+  k_need_more,
+  k_complete,
+  k_error,
+};
+
+struct ParseLimits {
+  std::size_t max_header_bytes = 64 * 1024;
+  std::size_t max_body_bytes = 64 * 1024 * 1024;
+};
+
+// Incremental HTTP/1.x parser for one message at a time. Leftover bytes after a
+// complete message stay buffered for pipelining: call reset(), then feed({}).
+class HttpParser {
+ public:
+  enum class Mode {
+    k_request,
+    k_response,
+  };
+
+  explicit HttpParser(Mode mode, ParseLimits limits = {});
+
+  ParseState feed(std::string_view data);
+
+  // Call when the peer closes the connection. Finalizes close-delimited
+  // response bodies.
+  ParseState finish_eof();
+
+  ParseState state() const noexcept { return state_; }
+  const std::string& error() const noexcept { return error_; }
+  int error_status() const noexcept { return error_status_; }
+  std::size_t buffered_bytes() const noexcept { return buffer_.size(); }
+
+  HttpRequest take_request();
+  HttpResponse take_response();
+
+  // For response parsing of HEAD requests: parse headers but no body.
+  void set_expect_no_body(bool value) noexcept { expect_no_body_ = value; }
+
+  // Clears the completed/error message but keeps buffered pipelined bytes.
+  void reset();
+
+ private:
+  ParseState parse();
+  bool parse_header_block(std::size_t header_end);
+  ParseState parse_content_length_body();
+  ParseState parse_chunked_body();
+  ParseState fail(std::string message, int status = 400);
+
+  Mode mode_;
+  ParseLimits limits_;
+  std::string buffer_;
+  ParseState state_ = ParseState::k_need_more;
+  std::string error_;
+  int error_status_ = 400;
+
+  HttpRequest request_;
+  HttpResponse response_;
+
+  bool headers_parsed_ = false;
+  bool chunked_ = false;
+  bool body_until_close_ = false;
+  bool expect_no_body_ = false;
+  std::size_t content_length_ = 0;
+};
+
+}  // namespace cppkit::http

@@ -37,3 +37,10 @@ cppkit_add_test(cppkit_net_tests
     net/test_udp.cpp
     net/test_unix_socket.cpp
   LIBS CppKit::cppkit)
+
+cppkit_add_test(cppkit_http_tests
+  SOURCES
+    http/test_http_parser.cpp
+    http/test_http_serializer.cpp
+    http/test_http_server.cpp
+  LIBS CppKit::cppkit)
