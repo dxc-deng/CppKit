@@ -6,6 +6,7 @@
 #include <cppkit/net/InetAddress.h>
 #include <cppkit/net/SocketsOps.h>
 
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <stdexcept>
@@ -225,6 +226,16 @@ void WebSocketClient::connect(std::string_view url) {
   request.headers.set("Connection", "Upgrade");
   request.headers.set("Sec-WebSocket-Key", key);
   request.headers.set("Sec-WebSocket-Version", "13");
+  if (!options_.subprotocols.empty()) {
+    std::string protocols;
+    for (const auto& protocol : options_.subprotocols) {
+      if (!protocols.empty()) {
+        protocols += ", ";
+      }
+      protocols += protocol;
+    }
+    request.headers.set("Sec-WebSocket-Protocol", std::move(protocols));
+  }
   request.keep_alive = true;
 
   const auto write_deadline = std::chrono::steady_clock::now() + options_.read_timeout;
@@ -275,6 +286,18 @@ void WebSocketClient::connect(std::string_view url) {
   if (response.headers.get("Sec-WebSocket-Accept") != websocket_accept_key(key)) {
     close_socket();
     throw std::runtime_error("WebSocket handshake accept key mismatch");
+  }
+
+  const std::string selected_protocol = response.headers.get("Sec-WebSocket-Protocol");
+  if (!selected_protocol.empty()) {
+    if (std::find(options_.subprotocols.begin(), options_.subprotocols.end(),
+                  selected_protocol) == options_.subprotocols.end()) {
+      close_socket();
+      throw std::runtime_error("WebSocket server selected an unrequested subprotocol");
+    }
+    protocol_ = selected_protocol;
+  } else {
+    protocol_.clear();
   }
 
   const std::string leftover = response_parser.take_buffered_data();

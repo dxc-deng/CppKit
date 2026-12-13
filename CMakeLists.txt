@@ -90,6 +90,7 @@ set(CPPKIT_SOURCES
 
   src/http/HttpClient.cpp
   src/http/HttpParser.cpp
+  src/http/HttpResponseStream.cpp
   src/http/HttpSerializer.cpp
   src/http/HttpServer.cpp
   src/http/HttpTypes.cpp

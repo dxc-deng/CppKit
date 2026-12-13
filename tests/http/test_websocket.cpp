@@ -66,6 +66,52 @@ TEST(WebSocket, RejectsUnmaskedClientFrame) {
   EXPECT_TRUE(parser.feed(frame) == WebSocketFrameParser::Result::k_error);
 }
 
+TEST(WebSocket, RejectsInvalidUtf8Text) {
+  WebSocketFrameParser parser(true);
+  const std::string invalid(1, static_cast<char>(0xFF));
+  const std::string frame =
+      websocket_encode_frame(WebSocketOpcode::k_text, invalid, true, true);
+  EXPECT_TRUE(parser.feed(frame) == WebSocketFrameParser::Result::k_error);
+}
+
+TEST(WebSocket, RejectsInvalidCloseCode) {
+  WebSocketFrameParser parser(true);
+  std::string payload;
+  payload.push_back(static_cast<char>(0x03));
+  payload.push_back(static_cast<char>(0xED));  // 1005 is not allowed on the wire.
+  const std::string frame =
+      websocket_encode_frame(WebSocketOpcode::k_close, payload, true, true);
+  EXPECT_TRUE(parser.feed(frame) == WebSocketFrameParser::Result::k_error);
+}
+
+TEST(WebSocketServer, SubprotocolNegotiation) {
+  EventLoopThread loop_thread({}, "ws-protocol-server");
+  auto* loop = loop_thread.start_loop();
+
+  WebSocketServer::Options options;
+  options.path = "/ws";
+  options.subprotocols = {"chat", "superchat"};
+  WebSocketServer server(loop, InetAddress("127.0.0.1", 0), "WsProtocolServer", options);
+
+  std::promise<std::string> protocol;
+  auto protocol_future = protocol.get_future();
+  server.set_open_handler([&](const WebSocketConnection::Ptr& connection) {
+    protocol.set_value(connection->protocol());
+  });
+  EXPECT_TRUE(server.start());
+
+  WebSocketClientOptions client_options;
+  client_options.subprotocols = {"superchat", "chat"};
+  WebSocketClient client(client_options);
+  client.connect("ws://127.0.0.1:" +
+                 std::to_string(server.listen_address().port()) + "/ws");
+
+  EXPECT_EQ(client.protocol(), std::string("chat"));
+  EXPECT_EQ(protocol_future.get(), std::string("chat"));
+  client.close();
+  server.stop();
+}
+
 TEST(WebSocketServer, EchoTextAndBinary) {
   EventLoopThread loop_thread({}, "ws-test-server");
   auto* loop = loop_thread.start_loop();

@@ -34,6 +34,13 @@ TEST(HttpServer, GetPostAndErrors) {
   server.add_route("/boom", [](const HttpRequest&, HttpResponse&) {
     throw std::runtime_error("boom");
   });
+  server.add_stream_route("/stream", [](const HttpRequest&,
+                                        const HttpResponseStream::Ptr& stream) {
+    stream->set_header("Content-Type", "text/plain");
+    stream->write("hello ");
+    stream->write("world");
+    stream->finish();
+  });
   EXPECT_TRUE(server.start());
 
   const std::string base =
@@ -63,6 +70,13 @@ TEST(HttpServer, GetPostAndErrors) {
   response = client.get(base + "/boom");
   EXPECT_EQ(response.status, 500);
   EXPECT_TRUE(response.body.find("internal server error") != std::string::npos);
+
+  EXPECT_EQ(server.tcp_server().metrics().accepted_connections, std::uint64_t{1});
+
+  response = client.get(base + "/stream");
+  EXPECT_EQ(response.status, 200);
+  EXPECT_EQ(response.body, std::string("hello world"));
+  EXPECT_EQ(response.headers.get("Transfer-Encoding"), std::string("chunked"));
 
   server.stop();
 }

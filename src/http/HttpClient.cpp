@@ -160,97 +160,174 @@ HttpResponse HttpClient::request(Method method, std::string_view url, std::strin
   request.version = Version::k_http_11;
   request.headers = std::move(headers);
   request.body = std::move(body);
-  request.keep_alive = false;
+  request.keep_alive = true;
 
   if (!request.headers.contains("Host")) {
     request.headers.set("Host", std::move(parsed.host_header));
   }
-  request.headers.set("Connection", "close");
+  request.headers.set("Connection", "keep-alive");
 
   return perform(request, parsed.address);
+}
+
+HttpClient::~HttpClient() { close_idle_connections(); }
+
+net::socket_t HttpClient::acquire_connection(const std::string& key) {
+  std::lock_guard<std::mutex> lock(pool_mutex_);
+  const auto it = idle_connections_.find(key);
+  if (it == idle_connections_.end() || it->second.empty()) {
+    return net::k_invalid_socket;
+  }
+  const net::socket_t fd = it->second.back();
+  it->second.pop_back();
+  return fd;
+}
+
+void HttpClient::release_connection(const std::string& key, net::socket_t fd) {
+  if (fd == net::k_invalid_socket) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(pool_mutex_);
+  auto& list = idle_connections_[key];
+  if (list.size() >= options_.max_idle_connections_per_host) {
+    net::sockets::close(fd);
+    return;
+  }
+  list.push_back(fd);
+}
+
+void HttpClient::close_idle_connections() {
+  std::lock_guard<std::mutex> lock(pool_mutex_);
+  for (auto& [key, list] : idle_connections_) {
+    (void)key;
+    for (net::socket_t fd : list) {
+      net::sockets::close(fd);
+    }
+  }
+  idle_connections_.clear();
 }
 
 HttpResponse HttpClient::perform(const HttpRequest& request,
                                  const net::InetAddress& address) {
   net::sockets::ensure_winsock();
-  const net::socket_t fd = net::sockets::create_nonblocking(address.family());
-
-  struct SocketGuard {
-    net::socket_t fd;
-    ~SocketGuard() { net::sockets::close(fd); }
-  } guard{fd};
-
-  const auto connect_deadline = std::chrono::steady_clock::now() + options_.connect_timeout;
-  const int rc = net::sockets::connect(fd, address);
-  if (rc != 0) {
-    const int error = net::sockets::last_error();
-    if (!net::sockets::is_in_progress(error)) {
-      throw std::system_error(net::sockets::make_error_code(error), "HttpClient connect");
-    }
-    wait_fd(fd, true, connect_deadline, "connect");
-    int socket_error = 0;
-    socklen_t length = static_cast<socklen_t>(sizeof(socket_error));
-    if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&socket_error), &length) <
-        0) {
-      throw std::system_error(net::sockets::make_error_code(net::sockets::last_error()),
-                              "HttpClient getsockopt");
-    }
-    if (socket_error != 0) {
-      throw std::system_error(net::sockets::make_error_code(socket_error),
-                              "HttpClient connect");
-    }
-  }
-
+  const std::string key = address.to_ip_port();
   const std::string wire = serialize(request);
-  std::size_t sent = 0;
-  const auto write_deadline = std::chrono::steady_clock::now() + options_.read_timeout;
-  while (sent < wire.size()) {
-    const net::io_size n = net::sockets::write(fd, wire.data() + sent, wire.size() - sent);
-    if (n > 0) {
-      sent += static_cast<std::size_t>(n);
-      continue;
+
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    const net::socket_t pooled = acquire_connection(key);
+    const bool reused = pooled != net::k_invalid_socket;
+    net::socket_t fd = pooled;
+
+    if (fd == net::k_invalid_socket) {
+      fd = net::sockets::create_nonblocking(address.family());
+      const auto connect_deadline =
+          std::chrono::steady_clock::now() + options_.connect_timeout;
+      const int rc = net::sockets::connect(fd, address);
+      if (rc != 0) {
+        const int error = net::sockets::last_error();
+        if (!net::sockets::is_in_progress(error)) {
+          net::sockets::close(fd);
+          throw std::system_error(net::sockets::make_error_code(error),
+                                  "HttpClient connect");
+        }
+        wait_fd(fd, true, connect_deadline, "connect");
+        int socket_error = 0;
+        socklen_t length = static_cast<socklen_t>(sizeof(socket_error));
+        if (::getsockopt(fd, SOL_SOCKET, SO_ERROR,
+                         reinterpret_cast<char*>(&socket_error), &length) < 0) {
+          net::sockets::close(fd);
+          throw std::system_error(
+              net::sockets::make_error_code(net::sockets::last_error()),
+              "HttpClient getsockopt");
+        }
+        if (socket_error != 0) {
+          net::sockets::close(fd);
+          throw std::system_error(net::sockets::make_error_code(socket_error),
+                                  "HttpClient connect");
+        }
+      }
     }
-    const int error = net::sockets::last_error();
-    if (net::sockets::is_would_block(error) || net::sockets::is_interrupted(error)) {
-      wait_fd(fd, true, write_deadline, "write");
-      continue;
+
+    bool received_any = false;
+    try {
+      const auto write_deadline =
+          std::chrono::steady_clock::now() + options_.read_timeout;
+      std::size_t sent = 0;
+      while (sent < wire.size()) {
+        const net::io_size n =
+            net::sockets::write(fd, wire.data() + sent, wire.size() - sent);
+        if (n > 0) {
+          sent += static_cast<std::size_t>(n);
+          continue;
+        }
+        const int error = net::sockets::last_error();
+        if (net::sockets::is_would_block(error) ||
+            net::sockets::is_interrupted(error)) {
+          wait_fd(fd, true, write_deadline, "write");
+          continue;
+        }
+        throw std::system_error(net::sockets::make_error_code(error),
+                                "HttpClient write");
+      }
+
+      HttpParser parser(HttpParser::Mode::k_response,
+                        ParseLimits{options_.max_header_bytes, options_.max_body_bytes});
+      parser.set_expect_no_body(request.method == Method::k_head);
+      const auto read_deadline =
+          std::chrono::steady_clock::now() + options_.read_timeout;
+      char buffer[64 * 1024];
+
+      while (true) {
+        const net::io_size n = net::sockets::receive(fd, buffer, sizeof(buffer));
+        if (n > 0) {
+          received_any = true;
+          const ParseState state =
+              parser.feed(std::string_view(buffer, static_cast<std::size_t>(n)));
+          if (state == ParseState::k_complete) {
+            HttpResponse response = parser.take_response();
+            if (response.keep_alive && parser.buffered_bytes() == 0) {
+              release_connection(key, fd);
+            } else {
+              net::sockets::close(fd);
+            }
+            return response;
+          }
+          if (state == ParseState::k_error) {
+            throw std::runtime_error("HTTP response parse error: " + parser.error());
+          }
+          continue;
+        }
+        if (n == 0) {
+          const ParseState state = parser.finish_eof();
+          if (state == ParseState::k_complete) {
+            HttpResponse response = parser.take_response();
+            net::sockets::close(fd);
+            return response;
+          }
+          throw std::runtime_error("HTTP response ended unexpectedly: " +
+                                   parser.error());
+        }
+        const int error = net::sockets::last_error();
+        if (net::sockets::is_would_block(error) ||
+            net::sockets::is_interrupted(error)) {
+          wait_fd(fd, false, read_deadline, "read");
+          continue;
+        }
+        throw std::system_error(net::sockets::make_error_code(error),
+                                "HttpClient read");
+      }
+    } catch (...) {
+      net::sockets::close(fd);
+      // A stale pooled connection may have been closed by the peer. Retry once
+      // with a fresh connection if no response bytes arrived.
+      if (reused && !received_any && attempt == 0) {
+        continue;
+      }
+      throw;
     }
-    throw std::system_error(net::sockets::make_error_code(error), "HttpClient write");
   }
 
-  HttpParser parser(HttpParser::Mode::k_response,
-                    ParseLimits{options_.max_header_bytes, options_.max_body_bytes});
-  parser.set_expect_no_body(request.method == Method::k_head);
-  const auto read_deadline = std::chrono::steady_clock::now() + options_.read_timeout;
-  char buffer[64 * 1024];
-
-  while (true) {
-    const net::io_size n = net::sockets::receive(fd, buffer, sizeof(buffer));
-    if (n > 0) {
-      const ParseState state =
-          parser.feed(std::string_view(buffer, static_cast<std::size_t>(n)));
-      if (state == ParseState::k_complete) {
-        return parser.take_response();
-      }
-      if (state == ParseState::k_error) {
-        throw std::runtime_error("HTTP response parse error: " + parser.error());
-      }
-      continue;
-    }
-    if (n == 0) {
-      const ParseState state = parser.finish_eof();
-      if (state == ParseState::k_complete) {
-        return parser.take_response();
-      }
-      throw std::runtime_error("HTTP response ended unexpectedly: " + parser.error());
-    }
-    const int error = net::sockets::last_error();
-    if (net::sockets::is_would_block(error) || net::sockets::is_interrupted(error)) {
-      wait_fd(fd, false, read_deadline, "read");
-      continue;
-    }
-    throw std::system_error(net::sockets::make_error_code(error), "HttpClient read");
-  }
+  throw std::runtime_error("HttpClient request failed");
 }
 
 }  // namespace cppkit::http

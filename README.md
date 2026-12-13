@@ -279,6 +279,16 @@ int main() {
                      response.body = request.body;
                    });
 
+  server.add_stream_route(
+      "/events",
+      [](const cppkit::http::HttpRequest&,
+         const cppkit::http::HttpResponseStream::Ptr& stream) {
+        stream->set_header("Content-Type", "text/event-stream");
+        stream->write("data: one\n\n");
+        stream->write("data: two\n\n");
+        stream->finish();
+      });
+
   if (!server.start()) {
     return 1;
   }
@@ -287,7 +297,7 @@ int main() {
 }
 
 // Client side:
-// cppkit::http::HttpClient client;
+// cppkit::http::HttpClient client;  // reuses idle keep-alive connections
 // const auto response = client.get("http://127.0.0.1:8080/hello");
 ```
 
@@ -319,8 +329,9 @@ auto message = client.receive();
 ```
 
 Supported: masking, fragmentation, ping/pong, close handshake, text/binary
-frames, path validation, and message size limits. Not included:
-permessage-deflate, subprotocol negotiation, and `wss://` (TLS).
+frames, UTF-8 and close-code validation, subprotocol negotiation, path
+validation, and message size limits. Not included: permessage-deflate and
+`wss://` (TLS).
 
 See [examples/http/ws_echo_server.cpp](examples/http/ws_echo_server.cpp) and
 [examples/http/ws_client.cpp](examples/http/ws_client.cpp).

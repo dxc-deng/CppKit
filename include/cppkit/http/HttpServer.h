@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/http/HttpResponseStream.h>
 #include <cppkit/http/HttpTypes.h>
 #include <cppkit/net/InetAddress.h>
 #include <cppkit/net/TcpServer.h>
@@ -28,6 +29,8 @@ class HttpServer {
   };
 
   using Handler = std::function<void(const HttpRequest&, HttpResponse&)>;
+  using StreamHandler =
+      std::function<void(const HttpRequest&, const HttpResponseStream::Ptr&)>;
 
   HttpServer(net::EventLoop* loop, const net::InetAddress& listen_address,
              std::string name = "HttpServer");
@@ -40,6 +43,7 @@ class HttpServer {
 
   void add_route(std::string path, Handler handler);
   void add_route(Method method, std::string path, Handler handler);
+  void add_stream_route(std::string path, StreamHandler handler);
 
   // Fallback for unmatched requests. Without one, unmatched requests get 404.
   void set_handler(Handler handler) { fallback_ = std::move(handler); }
@@ -67,6 +71,7 @@ class HttpServer {
   Handler fallback_;
   std::map<std::string, Handler> any_routes_;
   std::map<std::pair<int, std::string>, Handler> method_routes_;
+  std::map<std::string, StreamHandler> stream_routes_;
 };
 
 }  // namespace cppkit::http

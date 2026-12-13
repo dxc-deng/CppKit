@@ -90,9 +90,9 @@
 
 ## Net 后续工作
 
-- [ ] TLS。
-- [ ] HTTP chunked 响应流式输出、连接池、HTTP/2。
-- [ ] WebSocket permessage-deflate、子协议协商、`wss://`。
+- [ ] TLS（当前环境缺少 libssl-dev / Windows OpenSSL 开发库，待依赖决策）。
+- [ ] HTTP/2。
+- [ ] WebSocket permessage-deflate、`wss://`。
 
 ## 通用线程池 — 已完成
 
@@ -156,14 +156,31 @@
 - 新增解析器、序列化、server/client 集成测试。
 - 示例：`examples/http/http_server.cpp`、`http_client.cpp`。
 
+## HTTP 流式响应与连接池（已完成）
+
+- `HttpResponseStream`：`Transfer-Encoding: chunked` 流式响应，线程安全
+  `start/write/finish/close`。
+- `HttpServer::add_stream_route`，流式响应结束后关闭连接。
+- 流式响应 handler 可异步持有 stream 持续输出。
+- `HttpClient` 增加按 host 的空闲 keep-alive 连接池，支持连接复用与失效重试。
+- 新增 chunked 流式响应和连接复用测试。
+
 ## WebSocket — 已完成
 
 - RFC 6455 握手：`Sec-WebSocket-Key`/`Accept`、版本 13、Upgrade 校验。
 - 帧协议：masking、16/64 位长度、分片、text/binary、ping/pong、close。
+- text 帧 UTF-8 校验、close code 校验。
+- 子协议协商（服务端选择、客户端校验）。
 - `WebSocketServer`：路径校验、message/open/close 回调、连接列表、自动 pong。
 - `WebSocketClient`：同步 `ws://` 客户端，文本/二进制发送、阻塞接收、ping、close。
 - 新增握手、帧、分片、控制帧、masking 校验和 server/client 集成测试。
 - 示例：`examples/http/ws_echo_server.cpp`、`ws_client.cpp`。
+
+## 工程后续
+
+- [ ] 配置 git remote，实际触发 Windows/Linux CI。
+- [ ] 增加吞吐、延迟、连接数基准测试。
+- [ ] 评估 TLS 依赖方案（OpenSSL / Schannel / 其他）。
 
 ## P2 — 进阶
 

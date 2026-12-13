@@ -45,6 +45,61 @@ std::uint64_t read_u64(const char* data) {
   return value;
 }
 
+bool valid_utf8(std::string_view text) {
+  std::size_t i = 0;
+  while (i < text.size()) {
+    const auto first = static_cast<std::uint8_t>(text[i]);
+    if (first < 0x80) {
+      ++i;
+      continue;
+    }
+
+    int continuation = 0;
+    std::uint32_t codepoint = 0;
+    if ((first & 0xE0) == 0xC0) {
+      continuation = 1;
+      codepoint = first & 0x1F;
+    } else if ((first & 0xF0) == 0xE0) {
+      continuation = 2;
+      codepoint = first & 0x0F;
+    } else if ((first & 0xF8) == 0xF0) {
+      continuation = 3;
+      codepoint = first & 0x07;
+    } else {
+      return false;
+    }
+
+    if (i + static_cast<std::size_t>(continuation) >= text.size()) {
+      return false;
+    }
+    for (int j = 1; j <= continuation; ++j) {
+      const auto byte = static_cast<std::uint8_t>(text[i + static_cast<std::size_t>(j)]);
+      if ((byte & 0xC0) != 0x80) {
+        return false;
+      }
+      codepoint = (codepoint << 6) | (byte & 0x3F);
+    }
+
+    if (continuation == 1 && codepoint < 0x80) {
+      return false;
+    }
+    if (continuation == 2 && (codepoint < 0x800 ||
+                              (codepoint >= 0xD800 && codepoint <= 0xDFFF))) {
+      return false;
+    }
+    if (continuation == 3 && (codepoint < 0x10000 || codepoint > 0x10FFFF)) {
+      return false;
+    }
+    i += static_cast<std::size_t>(continuation) + 1;
+  }
+  return true;
+}
+
+bool valid_close_code(std::uint16_t code) {
+  return (code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1014) ||
+         (code >= 3000 && code <= 4999);
+}
+
 }  // namespace
 
 WebSocketFrameParser::WebSocketFrameParser(bool require_mask, WebSocketFrameLimits limits)
@@ -140,6 +195,12 @@ WebSocketFrameParser::Result WebSocketFrameParser::feed(std::string_view data) {
       }
 
       if (opcode == WebSocketOpcode::k_close) {
+        if (payload.size() == 1) {
+          return fail("invalid WebSocket close payload");
+        }
+        if (payload.size() >= 2 && !valid_close_code(read_u16(payload.data()))) {
+          return fail("invalid WebSocket close code");
+        }
         close_received_ = true;
       }
       controls_.push_back(WebSocketControl{opcode, std::move(payload)});
@@ -151,6 +212,9 @@ WebSocketFrameParser::Result WebSocketFrameParser::feed(std::string_view data) {
         return fail("new WebSocket data frame during a fragmented message");
       }
       if (fin) {
+        if (opcode == WebSocketOpcode::k_text && !valid_utf8(payload)) {
+          return fail("invalid UTF-8 in WebSocket text frame");
+        }
         messages_.push_back(
             WebSocketMessage{opcode == WebSocketOpcode::k_binary, std::move(payload)});
       } else {
@@ -170,6 +234,9 @@ WebSocketFrameParser::Result WebSocketFrameParser::feed(std::string_view data) {
       }
       message_data_ += payload;
       if (fin) {
+        if (!message_binary_ && !valid_utf8(message_data_)) {
+          return fail("invalid UTF-8 in WebSocket text message");
+        }
         messages_.push_back(WebSocketMessage{message_binary_, std::move(message_data_)});
         message_data_.clear();
         in_message_ = false;

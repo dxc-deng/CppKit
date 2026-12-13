@@ -54,6 +54,7 @@ struct HttpServer::ConnectionState {
       : parser(HttpParser::Mode::k_request, limits) {}
 
   HttpParser parser;
+  HttpResponseStream::Ptr stream;
 };
 
 HttpServer::HttpServer(net::EventLoop* loop, const net::InetAddress& listen_address,
@@ -86,6 +87,10 @@ void HttpServer::add_route(Method method, std::string path, Handler handler) {
   method_routes_[{static_cast<int>(method), std::move(path)}] = std::move(handler);
 }
 
+void HttpServer::add_stream_route(std::string path, StreamHandler handler) {
+  stream_routes_[std::move(path)] = std::move(handler);
+}
+
 bool HttpServer::start() { return server_.start(); }
 
 void HttpServer::stop() { server_.stop(); }
@@ -94,6 +99,14 @@ void HttpServer::on_connection(const net::TcpConnectionPtr& connection) {
   if (connection->connected()) {
     connection->set_context(std::make_shared<ConnectionState>(
         ParseLimits{options_.max_header_bytes, options_.max_body_bytes}));
+    return;
+  }
+
+  auto* holder = std::any_cast<std::shared_ptr<ConnectionState>>(
+      connection->mutable_context());
+  if (holder != nullptr && *holder != nullptr && (*holder)->stream) {
+    (*holder)->stream->detach();
+    (*holder)->stream.reset();
   }
 }
 
@@ -111,6 +124,10 @@ void HttpServer::on_message(const net::TcpConnectionPtr& connection, net::Buffer
   }
   auto& state = **holder;
 
+  if (state.stream && state.stream->active()) {
+    return;
+  }
+
   ParseState result = state.parser.feed(buffer->view());
   buffer->retrieve_all();
 
@@ -127,6 +144,23 @@ void HttpServer::on_message(const net::TcpConnectionPtr& connection, net::Buffer
     if (result == ParseState::k_complete) {
       HttpRequest request = state.parser.take_request();
       state.parser.reset();
+
+      const auto stream_it = stream_routes_.find(request.path());
+      if (stream_it != stream_routes_.end()) {
+        auto stream = HttpResponseStream::Ptr(
+            new HttpResponseStream(connection, request.version,
+                                   request.method == Method::k_head));
+        state.stream = stream;
+        try {
+          stream_it->second(request, stream);
+        } catch (...) {
+          stream->close();
+        }
+        if (!stream->started()) {
+          stream->close();
+        }
+        return;
+      }
 
       HttpResponse response;
       response.version = request.version;

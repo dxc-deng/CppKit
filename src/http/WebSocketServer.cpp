@@ -47,6 +47,24 @@ std::string close_reason(std::string_view payload) {
   return payload.size() <= 2 ? std::string() : std::string(payload.substr(2));
 }
 
+std::vector<std::string> split_tokens(std::string_view value) {
+  std::vector<std::string> tokens;
+  std::size_t begin = 0;
+  while (begin <= value.size()) {
+    const std::size_t comma = value.find(',', begin);
+    const std::size_t end = comma == std::string_view::npos ? value.size() : comma;
+    const std::string token = trim(value.substr(begin, end - begin));
+    if (!token.empty()) {
+      tokens.push_back(token);
+    }
+    if (comma == std::string_view::npos) {
+      break;
+    }
+    begin = comma + 1;
+  }
+  return tokens;
+}
+
 net::TcpServer::Options make_tcp_options(const WebSocketServer::Options& options) {
   net::TcpServer::Options tcp;
   tcp.thread_num = options.thread_num;
@@ -68,8 +86,10 @@ struct WebSocketServer::ConnectionState {
 };
 
 WebSocketConnection::WebSocketConnection(net::TcpConnectionPtr connection,
-                                         HttpRequest request)
-    : tcp_(std::move(connection)), request_(std::move(request)) {}
+                                         HttpRequest request, std::string protocol)
+    : tcp_(std::move(connection)),
+      request_(std::move(request)),
+      protocol_(std::move(protocol)) {}
 
 void WebSocketConnection::send_text(std::string_view text) {
   if (open_.load(std::memory_order_acquire)) {
@@ -247,16 +267,32 @@ void WebSocketServer::on_message(const net::TcpConnectionPtr& connection,
       return;
     }
 
+    std::string selected_protocol;
+    const std::string offered_protocols =
+        request.headers.get("Sec-WebSocket-Protocol");
+    if (!offered_protocols.empty() && !options_.subprotocols.empty()) {
+      const std::vector<std::string> offered = split_tokens(offered_protocols);
+      for (const auto& supported : options_.subprotocols) {
+        if (std::find(offered.begin(), offered.end(), supported) != offered.end()) {
+          selected_protocol = supported;
+          break;
+        }
+      }
+    }
+
     HttpResponse response;
     response.version = Version::k_http_11;
     response.status = 101;
     response.headers.set("Upgrade", "websocket");
     response.headers.set("Connection", "Upgrade");
     response.headers.set("Sec-WebSocket-Accept", websocket_accept_key(key));
+    if (!selected_protocol.empty()) {
+      response.headers.set("Sec-WebSocket-Protocol", selected_protocol);
+    }
     connection->send(serialize(response));
 
     state.ws = WebSocketConnection::Ptr(
-        new WebSocketConnection(connection, request));
+        new WebSocketConnection(connection, request, std::move(selected_protocol)));
     state.upgraded = true;
 
     {

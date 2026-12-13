@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace cppkit::http {
 
@@ -17,6 +18,7 @@ struct WebSocketClientOptions {
   std::chrono::milliseconds read_timeout{30000};
   std::size_t max_header_bytes = 64 * 1024;
   std::size_t max_message_bytes = 16 * 1024 * 1024;
+  std::vector<std::string> subprotocols;
 };
 
 // Synchronous RFC 6455 client (ws:// only). receive() blocks until a data
@@ -31,6 +33,7 @@ class WebSocketClient {
 
   void connect(std::string_view url);
   bool connected() const noexcept { return connected_; }
+  const std::string& protocol() const noexcept { return protocol_; }
 
   void send_text(std::string_view text);
   void send_binary(std::string_view data);
@@ -48,6 +51,7 @@ class WebSocketClient {
   WebSocketClientOptions options_;
   net::socket_t fd_ = net::k_invalid_socket;
   WebSocketFrameParser parser_{false};
+  std::string protocol_;
   bool connected_ = false;
 };
 

@@ -36,11 +36,13 @@ class WebSocketConnection : public std::enable_shared_from_this<WebSocketConnect
   bool open() const noexcept { return open_.load(std::memory_order_acquire); }
   const net::TcpConnectionPtr& tcp_connection() const noexcept { return tcp_; }
   const HttpRequest& request() const noexcept { return request_; }
+  const std::string& protocol() const noexcept { return protocol_; }
 
  private:
   friend class WebSocketServer;
 
-  WebSocketConnection(net::TcpConnectionPtr connection, HttpRequest request);
+  WebSocketConnection(net::TcpConnectionPtr connection, HttpRequest request,
+                      std::string protocol);
 
   void send_frame(WebSocketOpcode opcode, std::string_view payload);
   void close_from_peer(std::uint16_t code, std::string_view reason);
@@ -48,6 +50,7 @@ class WebSocketConnection : public std::enable_shared_from_this<WebSocketConnect
   std::atomic<bool> open_{true};
   net::TcpConnectionPtr tcp_;
   HttpRequest request_;
+  std::string protocol_;
 };
 
 class WebSocketServer {
@@ -57,6 +60,7 @@ class WebSocketServer {
     std::string name = "WebSocketServer";
     // Empty accepts any request path.
     std::string path;
+    std::vector<std::string> subprotocols;
     std::size_t max_header_bytes = 64 * 1024;
     std::size_t max_message_bytes = 16 * 1024 * 1024;
   };

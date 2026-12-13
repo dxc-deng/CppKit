@@ -275,6 +275,16 @@ int main() {
                      response.body = request.body;
                    });
 
+  server.add_stream_route(
+      "/events",
+      [](const cppkit::http::HttpRequest&,
+         const cppkit::http::HttpResponseStream::Ptr& stream) {
+        stream->set_header("Content-Type", "text/event-stream");
+        stream->write("data: one\n\n");
+        stream->write("data: two\n\n");
+        stream->finish();
+      });
+
   if (!server.start()) {
     return 1;
   }
@@ -283,7 +293,7 @@ int main() {
 }
 
 // 客户端：
-// cppkit::http::HttpClient client;
+// cppkit::http::HttpClient client;  // 复用空闲 keep-alive 连接
 // const auto response = client.get("http://127.0.0.1:8080/hello");
 ```
 
@@ -314,8 +324,9 @@ client.send_text("hello");
 auto message = client.receive();
 ```
 
-支持：masking、分片、ping/pong、close 握手、text/binary、路径校验和消息大小
-限制。暂不支持 permessage-deflate、子协议协商和 `wss://`（TLS）。
+支持：masking、分片、ping/pong、close 握手、text/binary、UTF-8 与 close code
+校验、子协议协商、路径校验和消息大小限制。暂不支持 permessage-deflate 和
+`wss://`（TLS）。
 
 示例见 [examples/http/ws_echo_server.cpp](examples/http/ws_echo_server.cpp) 和
 [examples/http/ws_client.cpp](examples/http/ws_client.cpp)。
