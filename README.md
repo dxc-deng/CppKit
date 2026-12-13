@@ -9,7 +9,7 @@ library with five grouped components:
 | --- | --- | --- | --- |
 | ThreadPool | `include/cppkit/ThreadPool.h` | `cppkit` | Thread pool with bounded/unbounded queues, priorities, delayed tasks, cancellation, metrics, and dynamic scaling. |
 | log | `include/cppkit/log` | `cppkit::log` | Structured, thread-safe logging with format strings, composable sinks, rotation, and optional async output. |
-| coro | `include/cppkit/coro` | `cppkit::coro` | Lazy `Task<T>`, `Generator<T>`, thread-pool runtime, channels, semaphores, scopes, and async mutexes. |
+| coro | `include/cppkit/coro` | `cppkit::coro` | Lazy `Task<T>`, sync/async generators, channels and `select`, `Strand`, thread-pool runtime, semaphores, scopes, and async mutexes. |
 | net | `include/cppkit/net` | `cppkit::net` | epoll/select reactor, TCP/UDP/Unix sockets, IPv4/IPv6, timers, metrics, and coroutine adapters. |
 | http | `include/cppkit/http` | `cppkit::http` | HTTP/1.1 parser, serializer, synchronous client, server, and WebSocket server/client. |
 
@@ -477,6 +477,41 @@ Coroutine frame allocation can be customized globally with
 `cppkit::coro::set_frame_allocator()`. Both `Task` and `Generator` use it, which
 makes it possible to plug in a pool or an arena; pass an empty
 `FrameAllocator{}` to restore the default allocator.
+
+`AsyncGenerator<T>` allows `co_await` before each value is yielded:
+
+```cpp
+#include <cppkit/coro/AsyncGenerator.h>
+
+cppkit::coro::AsyncGenerator<int> numbers(Runtime& runtime) {
+  for (int i = 0; i < 3; ++i) {
+    co_await sleep_for(runtime, 1ms);
+    co_yield i;
+  }
+}
+
+auto generator = numbers(runtime);
+while (auto value = co_await generator.next()) {
+  use(*value);
+}
+```
+
+`select()` waits for the first ready channel. Values in the other channels stay
+queued and can be consumed by a later receive/select:
+
+```cpp
+auto result = co_await cppkit::coro::select(first, second);
+// result.index identifies the channel; result.value is the moved value
+```
+
+`Strand` is a serial executor over a runtime. Work posted to a strand runs one
+callable at a time in FIFO order, which gives coroutine state a thread-affine
+critical section without blocking a worker:
+
+```cpp
+cppkit::coro::Strand strand(runtime);
+strand.post([] { /* serialized with other strand work */ });
+```
 
 ## Examples
 

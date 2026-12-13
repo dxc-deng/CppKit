@@ -21,6 +21,12 @@
 
 namespace cppkit::coro {
 
+template <typename T>
+class Channel;
+
+template <typename T>
+class ChannelSelect;
+
 class ChannelClosed : public std::runtime_error {
  public:
   ChannelClosed() : std::runtime_error("channel is closed") {}
@@ -32,6 +38,9 @@ class ChannelClosed : public std::runtime_error {
 // accept an optional stop_token (defaults to the current Task token).
 template <typename T>
 class Channel {
+  template <typename U>
+  friend class ChannelSelect;
+
  public:
   static_assert(std::is_move_constructible_v<T>, "Channel<T> requires movable T");
 

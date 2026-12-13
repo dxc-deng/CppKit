@@ -9,7 +9,7 @@ CppKit 是一个面向 Linux 和 Windows 的小型 C++23 工具库，以单个�
 | --- | --- | --- | --- |
 | ThreadPool | `include/cppkit/ThreadPool.h` | `cppkit` | 支持有界/无界队列、优先级、延迟任务、取消、指标和动态扩缩容的线程池。 |
 | log | `include/cppkit/log` | `cppkit::log` | 结构化、线程安全的日志库，支持格式化字符串、可组合 sink、文件轮转和可选异步输出。 |
-| coro | `include/cppkit/coro` | `cppkit::coro` | 惰性 `Task<T>`、`Generator<T>`、线程池 Runtime、Channel、信号量、Scope 和异步互斥锁。 |
+| coro | `include/cppkit/coro` | `cppkit::coro` | 惰性 `Task<T>`、同步/异步 Generator、Channel 与 `select`、`Strand`、线程池 Runtime、信号量、Scope 和异步互斥锁。 |
 | net | `include/cppkit/net` | `cppkit::net` | epoll/select reactor、TCP/UDP/Unix socket、IPv4/IPv6、定时器、指标和协程适配层。 |
 | http | `include/cppkit/http` | `cppkit::http` | HTTP/1.1 解析器、序列化、同步客户端、服务端，以及 WebSocket 服务端/客户端。 |
 
@@ -465,6 +465,40 @@ for (int value : range(3)) {
 协程帧分配可通过 `cppkit::coro::set_frame_allocator()` 全局定制，`Task` 和
 `Generator` 都会使用它，可接入内存池或 arena；传入空的 `FrameAllocator{}`
 恢复默认分配器。
+
+`AsyncGenerator<T>` 允许在每次 `co_yield` 前 `co_await`：
+
+```cpp
+#include <cppkit/coro/AsyncGenerator.h>
+
+cppkit::coro::AsyncGenerator<int> numbers(Runtime& runtime) {
+  for (int i = 0; i < 3; ++i) {
+    co_await sleep_for(runtime, 1ms);
+    co_yield i;
+  }
+}
+
+auto generator = numbers(runtime);
+while (auto value = co_await generator.next()) {
+  use(*value);
+}
+```
+
+`select()` 等待多个 Channel 中第一个就绪的值；其他 Channel 的值保持排队，
+后续 receive/select 仍可消费：
+
+```cpp
+auto result = co_await cppkit::coro::select(first, second);
+// result.index 是就绪 Channel 的下标，result.value 是移动出的值
+```
+
+`Strand` 是 Runtime 上的串行执行器。投递到同一个 Strand 的 callable 按 FIFO
+逐个执行，可在不阻塞 worker 的情况下为协程状态提供线程亲和的临界区：
+
+```cpp
+cppkit::coro::Strand strand(runtime);
+strand.post([] { /* 与同一 Strand 的其他任务串行 */ });
+```
 
 ## 示例
 

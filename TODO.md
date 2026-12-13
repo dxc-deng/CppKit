@@ -102,9 +102,14 @@
   `ThreadPoolCancelled`）。
 - [x] 新增指标、取消、动态扩缩容测试。
 
-### 线程池后续
+### 线程池 Work Stealing（已完成）
 
-- [ ] worker 之间的 work stealing。
+- [x] 每个 worker 拥有独立的高/普通/低优先级队列，外部提交按线程局部游标分发。
+- [x] 空闲 worker 先短自旋，再尝试从其他 worker 头部窃取，最后阻塞。
+- [x] 高优先级任务在 worker 本地队列中优先于普通/低优先级。
+- [x] 保留有界队列、阻塞/拒绝策略、取消、延迟任务、动态扩缩容和指标语义。
+- [x] 新增“阻塞 worker 后由另一 worker 窃取”和并发 shutdown 测试。
+- [x] `ThreadPoolRuntime` 自动获得 work stealing 能力。
 
 ## ThreadPool — 延迟任务与优先级（已完成）
 
@@ -187,10 +192,21 @@
 - [x] Linux debug 全量 60 次、HTTP 500 次；ASan/UBSan net 100 次、HTTP 50 次；
   TSan net 40 次、HTTP 50 次；Windows Debug/ASan HTTP 各 500 次压力通过。
 
+## 性能与基准（已完成）
+
+- [x] 新增零依赖 benchmark harness 与 `bench` preset，覆盖 ThreadPool、日志、
+  HTTP 解析、WebSocket 编解码、TCP echo 和协程 spawn/join。
+- [x] 记录 work stealing 前后同机基线，吞吐类基准取 3 次最优值。
+- [x] Work stealing 后 4/8 线程空任务吞吐提升约 1.9/3.4 倍，4 线程短 CPU 任务
+  提升约 2.4 倍。
+- [x] WebSocket mask 改为线程局部 RNG，64 字节帧编码从约 2.8 µs 降到约 60 ns。
+- [x] 新增 `net.tcp_echo_*` 基准，当前本机 p50 约 62 µs，批量约 2.7 µs/消息。
+- [ ] 继续优化单线程 submit 路径、日志异步路径和 TCP 往返延迟。
+
 ## 工程后续
 
 - [ ] 配置 git remote，实际触发 Windows/Linux CI。
-- [ ] 增加吞吐、延迟、连接数基准测试。
+- [ ] 连接数/长时间基准（当前已有单次 echo 基准）。
 - [ ] 评估 TLS 依赖方案（OpenSSL / Schannel / 其他）。
 
 ## P2 — 进阶
@@ -198,9 +214,12 @@
 - [x] 同步 `Generator<T>`：`co_yield`、惰性迭代、move-only 值和异常传播。
 - [x] 协程帧 allocator 定制：`set_frame_allocator()` / `get_frame_allocator()`，
   `Task` 与 `Generator` 共用。
-- [ ] async generator（`co_await` + `co_yield`）。
-- [ ] 多 Channel 的 `select`。
-- [ ] Work-stealing Runtime，以及可选的 strand/executor 亲和性。
-- [ ] 取消路径 fuzz 测试和长时间压力测试。
+- [x] `AsyncGenerator<T>`：`co_await` 后 `co_yield`，支持 move-only 值和异常传播。
+- [x] 多 Channel `select`：共享 waiter 注册到多个 Channel，不丢失未选中值，
+  支持取消和关闭原因。
+- [x] `Strand` 串行执行器：同一 Strand 的 callable FIFO 串行执行，析构等待
+  drain 完成。
+- [x] Work-stealing Runtime：`ThreadPoolRuntime` 复用 ThreadPool 的窃取调度。
+- [ ] 取消路径 fuzz 测试和更长时间的压力测试（当前已有 TSan/ASan 重复压力）。
 - [ ] 如果 net 继续变大，考虑将其拆分为独立库。
   该事项暂缓：`EventLoop` 继承自 `coro::Runtime`，拆分需要修改公共 API。

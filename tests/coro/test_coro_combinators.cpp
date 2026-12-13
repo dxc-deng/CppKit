@@ -83,10 +83,13 @@ Task<void> scope_cancel_case(Runtime& runtime, std::atomic<bool>& child_finished
 
 Task<void> scope_error_case(Runtime& runtime, std::atomic<bool>& sibling_finished,
                             std::promise<std::string>& error) {
+  // Keep the Scope (and its stored exception_ptr) alive while reading the
+  // rethrown exception. Destroying it first can release the exception object
+  // before the catch handler observes it.
+  Scope scope(runtime);
+  scope.spawn(delay_and_mark(runtime, 100ms, sibling_finished));
+  scope.spawn(failing_task());
   try {
-    Scope scope(runtime);
-    scope.spawn(delay_and_mark(runtime, 100ms, sibling_finished));
-    scope.spawn(failing_task());
     co_await scope.join();
   } catch (const std::runtime_error& ex) {
     error.set_value(ex.what());

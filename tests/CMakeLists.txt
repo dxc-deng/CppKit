@@ -21,6 +21,9 @@ cppkit_add_test(cppkit_coro_tests
     coro/test_coro_primitives.cpp
     coro/test_coro_combinators.cpp
     coro/test_coro_generator.cpp
+    coro/test_coro_async_generator.cpp
+    coro/test_coro_select.cpp
+    coro/test_coro_strand.cpp
   LIBS CppKit::cppkit)
 
 cppkit_add_test(cppkit_net_tests
