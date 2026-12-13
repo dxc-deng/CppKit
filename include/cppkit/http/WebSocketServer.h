@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/http/HttpTypes.h>
 #include <cppkit/http/WebSocketFrame.h>
 #include <cppkit/net/InetAddress.h>
@@ -83,8 +84,10 @@ class WebSocketServer {
   void set_open_handler(OpenHandler handler) { open_handler_ = std::move(handler); }
   void set_message_handler(MessageHandler handler) { message_handler_ = std::move(handler); }
   void set_close_handler(CloseHandler handler) { close_handler_ = std::move(handler); }
+  void set_error_handler(ErrorCallback callback) { error_handler_ = std::move(callback); }
 
   bool start();
+  Status try_start();
   void stop();
   bool running() const { return server_.running(); }
 
@@ -107,12 +110,14 @@ class WebSocketServer {
   void send_handshake_error(const net::TcpConnectionPtr& connection, int status,
                             std::string_view message);
   void remove_connection(const std::string& name);
+  void report_error(Error error) noexcept;
 
   net::TcpServer server_;
   Options options_;
   OpenHandler open_handler_;
   MessageHandler message_handler_;
   CloseHandler close_handler_;
+  ErrorCallback error_handler_;
 
   mutable std::mutex connections_mutex_;
   std::unordered_map<std::string, WebSocketConnection::Ptr> connections_;

@@ -3,6 +3,7 @@
 #include <cppkit/http/HttpParser.h>
 #include <cppkit/http/HttpSerializer.h>
 #include <cppkit/http/WebSocket.h>
+#include <cppkit/log/Logger.h>
 #include <cppkit/net/Buffer.h>
 #include <cppkit/net/EventLoop.h>
 #include <cppkit/net/TcpConnection.h>
@@ -180,7 +181,9 @@ WebSocketServer::~WebSocketServer() {
   server_.set_message_callback({});
 }
 
-bool WebSocketServer::start() { return server_.start(); }
+bool WebSocketServer::start() { return static_cast<bool>(try_start()); }
+
+Status WebSocketServer::try_start() { return server_.try_start(); }
 
 void WebSocketServer::stop() { server_.stop(); }
 
@@ -209,7 +212,11 @@ void WebSocketServer::on_connection(const net::TcpConnectionPtr& connection) {
       const bool was_open = state.ws->open();
       state.ws->open_.store(false, std::memory_order_release);
       if (was_open && close_handler_) {
-        close_handler_(state.ws, 1006, "connection closed");
+        try {
+          close_handler_(state.ws, 1006, "connection closed");
+        } catch (...) {
+          report_error(from_exception(std::current_exception()));
+        }
       }
       state.ws->tcp_.reset();
       remove_connection(connection->name());
@@ -307,7 +314,13 @@ void WebSocketServer::on_message(const net::TcpConnectionPtr& connection,
     }
 
     if (open_handler_) {
-      open_handler_(state.ws);
+      try {
+        open_handler_(state.ws);
+      } catch (...) {
+        report_error(from_exception(std::current_exception()));
+        state.ws->close(1011, "handler error");
+        return;
+      }
     }
     if (!leftover.empty()) {
       process_frames(*holder, leftover);
@@ -336,7 +349,13 @@ void WebSocketServer::process_frames(const std::shared_ptr<ConnectionState>& sta
   while (state->frame_parser.has_message()) {
     WebSocketMessage message = state->frame_parser.take_message();
     if (message_handler_) {
-      message_handler_(state->ws, message);
+      try {
+        message_handler_(state->ws, message);
+      } catch (...) {
+        report_error(from_exception(std::current_exception()));
+        state->ws->close(1011, "handler error");
+        return;
+      }
     }
   }
 
@@ -354,7 +373,11 @@ void WebSocketServer::process_frames(const std::shared_ptr<ConnectionState>& sta
       const std::uint16_t code = close_code(control.payload);
       const std::string reason = close_reason(control.payload);
       if (close_handler_) {
-        close_handler_(state->ws, code, reason);
+        try {
+          close_handler_(state->ws, code, reason);
+        } catch (...) {
+          report_error(from_exception(std::current_exception()));
+        }
       }
       state->ws->close_from_peer(code == 1005 ? 1000 : code, reason);
       remove_connection(name);
@@ -382,6 +405,20 @@ void WebSocketServer::send_handshake_error(const net::TcpConnectionPtr& connecti
 void WebSocketServer::remove_connection(const std::string& name) {
   std::lock_guard<std::mutex> lock(connections_mutex_);
   connections_.erase(name);
+}
+
+void WebSocketServer::report_error(Error error) noexcept {
+  if (error_handler_) {
+    try {
+      error_handler_(error);
+    } catch (...) {
+    }
+    return;
+  }
+  try {
+    ::cppkit::log::error("WebSocketServer: {}", error.message());
+  } catch (...) {
+  }
 }
 
 }  // namespace cppkit::http

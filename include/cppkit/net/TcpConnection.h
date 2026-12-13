@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/net/Buffer.h>
 #include <cppkit/net/Callbacks.h>
 #include <cppkit/net/InetAddress.h>
@@ -54,9 +55,16 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
   void send(std::string_view message);
   void send(const void* data, size_t len);
 
+  // Non-throwing send. For a call from another thread, success only means the
+  // data was queued on the connection loop; later I/O failures are reported
+  // through set_error_callback().
+  Status try_send(std::string_view message);
+  Status try_send(const void* data, size_t len);
+
   // Sends all readable bytes and drains the buffer. Must be called in the
   // connection loop thread (the buffer is not synchronized).
   void send(Buffer* buffer);
+  Status try_send(Buffer* buffer);
 
   // Half close: sends FIN after all pending output has been written.
   void shutdown();
@@ -79,6 +87,7 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
   void set_high_water_mark_callback(HighWaterMarkCallback callback, size_t high_water_mark);
   void set_low_water_mark_callback(LowWaterMarkCallback callback, size_t low_water_mark);
   void set_close_callback(CloseCallback callback) { close_callback_ = std::move(callback); }
+  void set_error_callback(ErrorCallback callback) { error_callback_ = std::move(callback); }
 
   // 0 disables the corresponding timeout. Must be called in the connection
   // loop thread (typically before connect_established()).
@@ -111,7 +120,8 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
   void handle_close();
   void handle_error();
 
-  void send_in_loop(std::string_view message);
+  Status send_in_loop(std::string_view message);
+  void report_error(Error error) noexcept;
   void shutdown_in_loop();
   void force_close_in_loop();
 
@@ -154,6 +164,7 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
   LowWaterMarkCallback low_water_mark_callback_;
   std::function<void(std::uint64_t, std::uint64_t)> data_observer_;
   CloseCallback close_callback_;
+  ErrorCallback error_callback_;
   std::any context_;
 };
 

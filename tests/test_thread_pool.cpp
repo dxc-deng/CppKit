@@ -180,6 +180,52 @@ TEST(ThreadPool, ShutdownDiscardsQueuedTasks) {
   EXPECT_EQ(completed.load(), 1);
 }
 
+TEST(ThreadPool, TryOperationsReportStructuredErrors) {
+  ThreadPool pool(1);
+  pool.shutdown();
+
+  auto post = pool.try_post([] {});
+  EXPECT_FALSE(post.has_value());
+  EXPECT_EQ(post.error().code(), make_error_code(errc::k_shutdown));
+
+  auto submit = pool.try_submit([] { return 1; });
+  EXPECT_FALSE(submit.has_value());
+  EXPECT_EQ(submit.error().code(), make_error_code(errc::k_rejected));
+
+  auto timer = pool.try_schedule_after(1ms, [] {});
+  EXPECT_FALSE(timer.has_value());
+  EXPECT_EQ(timer.error().code(), make_error_code(errc::k_shutdown));
+}
+
+TEST(ThreadPool, TryPostReportsOverflow) {
+  ThreadPool::Options options;
+  options.thread_count = 1;
+  options.queue_capacity = 1;
+  options.overflow = ThreadPool::OverflowPolicy::k_reject;
+  ThreadPool pool(options);
+
+  std::promise<void> gate;
+  auto gate_future = gate.get_future();
+  std::promise<void> started;
+  auto started_future = started.get_future();
+
+  EXPECT_TRUE(pool.post([&] {
+    started.set_value();
+    gate_future.wait();
+  }));
+  if (started_future.wait_for(2s) != std::future_status::ready) {
+    throw std::runtime_error("timeout waiting for worker");
+  }
+
+  EXPECT_TRUE(pool.post([] {}));
+  auto overflow = pool.try_post([] {});
+  EXPECT_FALSE(overflow.has_value());
+  EXPECT_EQ(overflow.error().code(), make_error_code(errc::k_overflow));
+
+  gate.set_value();
+  pool.shutdown(true);
+}
+
 TEST(ThreadPool, RejectsAfterShutdown) {
   ThreadPool pool(1);
   pool.shutdown();

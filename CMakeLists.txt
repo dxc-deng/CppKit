@@ -71,6 +71,7 @@ configure_file(
 
 # One library. Public headers are grouped by component under include/cppkit/.
 set(CPPKIT_SOURCES
+  src/Error.cpp
   src/ThreadPool.cpp
 
   src/log/AsyncSink.cpp
@@ -173,7 +174,8 @@ install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES
   "${CPPKIT_GENERATED_INCLUDE_DIR}/cppkit/Version.h"
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/cppkit)
-install(FILES README.md README.zh-CN.md LICENSE TODO.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
+install(FILES README.md README.zh-CN.md LICENSE TODO.md docs/error-model.md
+  DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 install(EXPORT CppKitTargets
   FILE CppKitTargets.cmake

@@ -183,6 +183,17 @@ void Logger::log(LogRecord record) noexcept {
           sink->log(record);
         } catch (...) {
           // A broken destination must not break the application.
+          try {
+            ErrorCallback handler;
+            {
+              std::lock_guard<std::mutex> lock(mutex_);
+              handler = error_handler_;
+            }
+            if (handler) {
+              handler(from_exception(std::current_exception()));
+            }
+          } catch (...) {
+          }
         }
       }
     }
@@ -215,6 +226,17 @@ void Logger::flush() {
     try {
       sink->flush();
     } catch (...) {
+      try {
+        ErrorCallback handler;
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          handler = error_handler_;
+        }
+        if (handler) {
+          handler(from_exception(std::current_exception()));
+        }
+      } catch (...) {
+      }
     }
   }
 }

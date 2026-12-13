@@ -97,7 +97,9 @@ void HttpServer::add_stream_route(std::string path, StreamHandler handler) {
   stream_routes_[std::move(path)] = std::move(handler);
 }
 
-bool HttpServer::start() { return server_.start(); }
+bool HttpServer::start() { return static_cast<bool>(try_start()); }
+
+Status HttpServer::try_start() { return server_.try_start(); }
 
 void HttpServer::stop() { server_.stop(); }
 
@@ -160,6 +162,12 @@ void HttpServer::on_message(const net::TcpConnectionPtr& connection, net::Buffer
         try {
           stream_it->second(request, stream);
         } catch (...) {
+          if (error_handler_) {
+            try {
+              error_handler_(from_exception(std::current_exception()));
+            } catch (...) {
+            }
+          }
           stream->close();
         }
         if (!stream->started()) {
@@ -174,17 +182,19 @@ void HttpServer::on_message(const net::TcpConnectionPtr& connection, net::Buffer
 
       try {
         dispatch(request, response);
-      } catch (const std::exception& error) {
+      } catch (...) {
+        const Error error = from_exception(std::current_exception());
+        if (error_handler_) {
+          try {
+            error_handler_(error);
+          } catch (...) {
+          }
+        }
         response = HttpResponse{};
         response.status = 500;
         response.version = request.version;
         response.headers.set("Content-Type", "text/plain");
-        response.body = std::string("internal server error: ") + error.what() + "\n";
-      } catch (...) {
-        response = HttpResponse{};
-        response.status = 500;
-        response.version = request.version;
-        response.body = "internal server error\n";
+        response.body = "internal server error: " + error.message() + "\n";
       }
 
       if (response.version == Version::k_unknown) {

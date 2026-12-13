@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/http/HttpResponseStream.h>
 #include <cppkit/http/HttpTypes.h>
 #include <cppkit/net/InetAddress.h>
@@ -47,8 +48,10 @@ class HttpServer {
 
   // Fallback for unmatched requests. Without one, unmatched requests get 404.
   void set_handler(Handler handler) { fallback_ = std::move(handler); }
+  void set_error_handler(ErrorCallback callback) { error_handler_ = std::move(callback); }
 
   bool start();
+  Status try_start();
   void stop();
   bool running() const { return server_.running(); }
 
@@ -72,6 +75,7 @@ class HttpServer {
   std::map<std::string, Handler> any_routes_;
   std::map<std::pair<int, std::string>, Handler> method_routes_;
   std::map<std::string, StreamHandler> stream_routes_;
+  ErrorCallback error_handler_;
 };
 
 }  // namespace cppkit::http

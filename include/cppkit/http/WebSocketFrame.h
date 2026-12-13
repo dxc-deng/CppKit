@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cppkit/Error.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -31,6 +33,11 @@ struct WebSocketFrameLimits {
   std::size_t max_message_bytes = 16 * 1024 * 1024;
 };
 
+struct WebSocketParseError {
+  std::error_code code;
+  std::string detail;
+};
+
 // Incremental RFC 6455 frame parser. Control frames are queued separately and
 // may be interleaved with fragmented data frames.
 class WebSocketFrameParser {
@@ -47,6 +54,9 @@ class WebSocketFrameParser {
 
   Result state() const noexcept { return state_; }
   const std::string& error() const noexcept { return error_; }
+  const WebSocketParseError* parse_error() const noexcept {
+    return state_ == Result::k_error ? &parse_error_ : nullptr;
+  }
   bool close_received() const noexcept { return close_received_; }
 
   void reset();
@@ -64,6 +74,7 @@ class WebSocketFrameParser {
   WebSocketFrameLimits limits_;
   Result state_ = Result::k_need_more;
   std::string error_;
+  WebSocketParseError parse_error_;
   std::deque<WebSocketMessage> messages_;
   std::deque<WebSocketControl> controls_;
   bool close_received_ = false;

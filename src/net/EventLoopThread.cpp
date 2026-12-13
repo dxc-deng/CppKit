@@ -30,16 +30,29 @@ void EventLoopThread::stop() {
 }
 
 EventLoop* EventLoopThread::start_loop() {
+  auto result = try_start_loop();
+  return result ? *result : nullptr;
+}
+
+Result<EventLoop*> EventLoopThread::try_start_loop() {
   std::unique_lock<std::mutex> lock(mutex_);
   if (exiting_) {
-    return nullptr;
+    return cppkit::fail(cppkit::errc::k_shutdown, name_);
   }
   if (!started_) {
     started_ = true;
-    thread_ = std::thread([this] { thread_func(); });
+    try {
+      thread_ = std::thread([this] { thread_func(); });
+    } catch (...) {
+      started_ = false;
+      return std::unexpected(cppkit::from_exception(std::current_exception()));
+    }
   }
 
   condition_.wait(lock, [this] { return loop_ != nullptr || exiting_; });
+  if (loop_ == nullptr) {
+    return cppkit::fail(cppkit::errc::k_shutdown, name_);
+  }
   return loop_;
 }
 

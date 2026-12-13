@@ -87,7 +87,12 @@ void TcpConnection::connect_established() {
   refresh_idle_timer();
 
   if (connection_callback_) {
-    connection_callback_(shared_from_this());
+    try {
+      connection_callback_(shared_from_this());
+    } catch (...) {
+      report_error(from_exception(std::current_exception()));
+      force_close();
+    }
   }
 }
 
@@ -98,7 +103,11 @@ void TcpConnection::connect_destroyed() {
     state_.store(State::k_disconnected);
     channel_->disable_all();
     if (connection_callback_) {
-      connection_callback_(shared_from_this());
+      try {
+        connection_callback_(shared_from_this());
+      } catch (...) {
+        report_error(from_exception(std::current_exception()));
+      }
     }
   }
   if (channel_->index() != Channel::k_new) {
@@ -122,7 +131,13 @@ void TcpConnection::handle_read(ReceiveTime receive_time) {
       arm_read_timer();
     }
     if (message_callback_) {
-      message_callback_(shared_from_this(), &input_buffer_, receive_time);
+      try {
+        message_callback_(shared_from_this(), &input_buffer_, receive_time);
+      } catch (...) {
+        report_error(from_exception(std::current_exception()));
+        force_close();
+        return;
+      }
     }
     if (input_buffer_.readable_bytes() == 0) {
       read_timer_.cancel();
@@ -132,8 +147,7 @@ void TcpConnection::handle_read(ReceiveTime receive_time) {
     handle_close();
   } else {
     if (!sockets::is_would_block(saved_error) && !sockets::is_interrupted(saved_error)) {
-      ::cppkit::log::error("TcpConnection::handle_read {}: {}", name_,
-                           sockets::error_message(saved_error));
+      report_error(Error(sockets::make_error_code(saved_error), name_));
       handle_close();
     }
   }
@@ -162,7 +176,12 @@ void TcpConnection::handle_write() {
         auto self = shared_from_this();
         loop_->queue_in_loop([self] {
           if (self->write_complete_callback_) {
-            self->write_complete_callback_(self);
+            try {
+              self->write_complete_callback_(self);
+            } catch (...) {
+              self->report_error(from_exception(std::current_exception()));
+              self->force_close();
+            }
           }
         });
       }
@@ -173,8 +192,7 @@ void TcpConnection::handle_write() {
   } else if (n < 0) {
     const int error = sockets::last_error();
     if (!sockets::is_would_block(error) && !sockets::is_interrupted(error)) {
-      ::cppkit::log::error("TcpConnection::handle_write {}: {}", name_,
-                           sockets::error_message(error));
+      report_error(Error(sockets::make_error_code(error), name_));
     }
   }
 }
@@ -193,10 +211,18 @@ void TcpConnection::handle_close() {
 
   TcpConnectionPtr guard = shared_from_this();
   if (connection_callback_) {
-    connection_callback_(guard);
+    try {
+      connection_callback_(guard);
+    } catch (...) {
+      report_error(from_exception(std::current_exception()));
+    }
   }
   if (close_callback_) {
-    close_callback_(guard);
+    try {
+      close_callback_(guard);
+    } catch (...) {
+      report_error(from_exception(std::current_exception()));
+    }
   }
 }
 
@@ -205,63 +231,78 @@ void TcpConnection::handle_error() {
   socklen_t length = static_cast<socklen_t>(sizeof(error));
   if (::getsockopt(channel_->fd(), SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error),
                    &length) < 0) {
-    ::cppkit::log::error("TcpConnection::handle_error getsockopt {}: {}", name_,
-                         sockets::error_message(sockets::last_error()));
+    report_error(Error(sockets::make_error_code(sockets::last_error()), name_));
     handle_close();
     return;
   }
 
   if (error != 0) {
-    ::cppkit::log::error("TcpConnection::handle_error {}: {}", name_,
-                         sockets::error_message(error));
+    report_error(Error(sockets::make_error_code(error), name_));
   }
   handle_close();
 }
 
-void TcpConnection::send(std::string_view message) {
-  if (message.empty() || state_.load() != State::k_connected) {
-    return;
+void TcpConnection::send(std::string_view message) { (void)try_send(message); }
+
+void TcpConnection::send(const void* data, size_t len) { (void)try_send(data, len); }
+
+Status TcpConnection::try_send(std::string_view message) {
+  if (message.empty()) {
+    return cppkit::ok();
+  }
+  if (state_.load() != State::k_connected) {
+    return cppkit::fail(cppkit::errc::k_closed, name_);
   }
 
   if (loop_->is_in_loop_thread()) {
-    send_in_loop(message);
-  } else {
-    auto self = shared_from_this();
-    std::string copy(message);
-    loop_->queue_in_loop(
-        [self, copy = std::move(copy)]() mutable { self->send_in_loop(copy); });
+    return send_in_loop(message);
   }
+
+  auto self = shared_from_this();
+  std::string copy(message);
+  loop_->queue_in_loop(
+      [self, copy = std::move(copy)]() mutable { (void)self->send_in_loop(copy); });
+  return cppkit::ok();
 }
 
-void TcpConnection::send(const void* data, size_t len) {
+Status TcpConnection::try_send(const void* data, size_t len) {
   if (len == 0) {
-    return;
+    return cppkit::ok();
   }
-  send(std::string_view(static_cast<const char*>(data), len));
+  if (data == nullptr) {
+    return cppkit::fail(cppkit::errc::k_invalid_state, name_ + ": null send buffer");
+  }
+  return try_send(std::string_view(static_cast<const char*>(data), len));
 }
 
-void TcpConnection::send(Buffer* buffer) {
-  if (buffer == nullptr || buffer->readable_bytes() == 0 ||
-      state_.load() != State::k_connected) {
-    return;
+void TcpConnection::send(Buffer* buffer) { (void)try_send(buffer); }
+
+Status TcpConnection::try_send(Buffer* buffer) {
+  if (buffer == nullptr || buffer->readable_bytes() == 0) {
+    return cppkit::ok();
+  }
+  if (state_.load() != State::k_connected) {
+    return cppkit::fail(cppkit::errc::k_closed, name_);
   }
 
   if (loop_->is_in_loop_thread()) {
-    send_in_loop(buffer->view());
-    buffer->retrieve_all();
-  } else {
-    send(buffer->retrieve_all_as_string());
+    const Status status = send_in_loop(buffer->view());
+    if (status) {
+      buffer->retrieve_all();
+    }
+    return status;
   }
+
+  return try_send(buffer->retrieve_all_as_string());
 }
 
-void TcpConnection::send_in_loop(std::string_view message) {
+Status TcpConnection::send_in_loop(std::string_view message) {
   if (state_.load() == State::k_disconnected) {
-    return;
+    return cppkit::fail(cppkit::errc::k_closed, name_);
   }
 
   io_size written = 0;
   size_t remaining = message.size();
-  bool fault_error = false;
 
   if (!channel_->is_writing() && output_buffer_.readable_bytes() == 0) {
     written = sockets::write(channel_->fd(), message.data(), message.size());
@@ -277,7 +318,12 @@ void TcpConnection::send_in_loop(std::string_view message) {
         auto self = shared_from_this();
         loop_->queue_in_loop([self] {
           if (self->write_complete_callback_) {
-            self->write_complete_callback_(self);
+            try {
+              self->write_complete_callback_(self);
+            } catch (...) {
+              self->report_error(from_exception(std::current_exception()));
+              self->force_close();
+            }
           }
         });
       }
@@ -285,23 +331,19 @@ void TcpConnection::send_in_loop(std::string_view message) {
       written = 0;
       const int error = sockets::last_error();
       if (!sockets::is_would_block(error) && !sockets::is_interrupted(error)) {
-        ::cppkit::log::error("TcpConnection::send_in_loop {}: {}", name_,
-                             sockets::error_message(error));
-        if (sockets::is_connection_reset(error)) {
-          fault_error = true;
-        }
+        report_error(Error(sockets::make_error_code(error), name_));
+        force_close();
+        return cppkit::fail(sockets::make_error_code(error), name_);
       }
     }
   }
 
-  if (!fault_error && remaining > 0) {
+  if (remaining > 0) {
     const size_t old_length = output_buffer_.readable_bytes();
     if (max_output_buffer_size_ > 0 && old_length + remaining > max_output_buffer_size_) {
-      ::cppkit::log::error(
-          "TcpConnection {} output buffer limit exceeded: {} + {} > {}", name_, old_length,
-          remaining, max_output_buffer_size_);
+      report_error(Error(cppkit::make_error_code(cppkit::errc::k_overflow), name_));
       force_close();
-      return;
+      return cppkit::fail(cppkit::errc::k_overflow, name_);
     }
 
     if (old_length + remaining >= high_water_mark_ && old_length < high_water_mark_ &&
@@ -310,7 +352,12 @@ void TcpConnection::send_in_loop(std::string_view message) {
       auto self = shared_from_this();
       loop_->queue_in_loop([self, total_length] {
         if (self->high_water_mark_callback_) {
-          self->high_water_mark_callback_(self, total_length);
+          try {
+            self->high_water_mark_callback_(self, total_length);
+          } catch (...) {
+            self->report_error(from_exception(std::current_exception()));
+            self->force_close();
+          }
         }
       });
     }
@@ -321,6 +368,23 @@ void TcpConnection::send_in_loop(std::string_view message) {
     if (!channel_->is_writing()) {
       channel_->enable_writing();
     }
+  }
+
+  return cppkit::ok();
+}
+
+void TcpConnection::report_error(Error error) noexcept {
+  if (error_callback_) {
+    try {
+      error_callback_(error);
+    } catch (...) {
+    }
+    return;
+  }
+
+  try {
+    ::cppkit::log::error("TcpConnection {}: {}", name_, error.message());
+  } catch (...) {
   }
 }
 
@@ -377,10 +441,18 @@ void TcpConnection::force_close_in_loop() {
 
   TcpConnectionPtr guard = shared_from_this();
   if (connection_callback_) {
-    connection_callback_(guard);
+    try {
+      connection_callback_(guard);
+    } catch (...) {
+      report_error(from_exception(std::current_exception()));
+    }
   }
   if (close_callback_) {
-    close_callback_(guard);
+    try {
+      close_callback_(guard);
+    } catch (...) {
+      report_error(from_exception(std::current_exception()));
+    }
   }
 }
 

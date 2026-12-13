@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cppkit/Error.h>
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -100,6 +102,10 @@ class ThreadPool {
   bool post(Task task);
   bool post(Task task, Priority priority);
 
+  // Non-throwing submission result. A false post() maps to k_shutdown,
+  // k_rejected, or k_overflow here.
+  Status try_post(Task task, Priority priority = Priority::k_normal);
+
   // Returns a task id, or 0 when the pool is not accepting tasks. cancel(id)
   // removes a still-queued task and prevents it from running.
   std::uint64_t post_cancellable(Task task);
@@ -117,6 +123,18 @@ class ThreadPool {
 
   // Enqueues a callable and returns a future for its result. Throws
   // ThreadPoolRejected when the pool is shutting down or rejects the task.
+  template <typename F, typename... Args>
+  Result<std::future<std::invoke_result_t<F, Args...>>> try_submit(
+      F&& function, Args&&... args) {
+    try {
+      return submit(std::forward<F>(function), std::forward<Args>(args)...);
+    } catch (const ThreadPoolRejected& error) {
+      return cppkit::fail(cppkit::errc::k_rejected, error.what());
+    } catch (const std::exception& error) {
+      return cppkit::fail(cppkit::errc::k_unknown, error.what());
+    }
+  }
+
   template <typename F, typename... Args>
   std::future<std::invoke_result_t<F, Args...>> submit(F&& function, Args&&... args) {
     using Result = std::invoke_result_t<F, Args...>;
@@ -196,6 +214,7 @@ class ThreadPool {
 
   // Runs a task after a delay. Returns 0 when the pool is shutting down.
   std::uint64_t schedule_after(std::chrono::milliseconds delay, Task task);
+  Result<std::uint64_t> try_schedule_after(std::chrono::milliseconds delay, Task task);
 
   // Cancels a scheduled task that has not started yet.
   bool cancel_timer(std::uint64_t id);
@@ -272,8 +291,8 @@ class ThreadPool {
     bool canceled = false;
   };
 
-  bool enqueue(Task task, std::uint64_t id, std::function<void()> on_cancel,
-               Priority priority);
+  Status enqueue(Task task, std::uint64_t id, std::function<void()> on_cancel,
+                 Priority priority);
   std::uint64_t post_cancellable(Task task, std::function<void()> on_cancel,
                                  Priority priority);
 

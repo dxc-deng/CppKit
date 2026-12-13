@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/net/Callbacks.h>
 #include <cppkit/net/InetAddress.h>
 #include <cppkit/net/Platform.h>
@@ -75,6 +76,9 @@ class TcpServer {
   // started, stopped, or is stopping.
   bool start();
 
+  // Non-throwing start with a specific failure reason.
+  Status try_start();
+
   // Stops accepting connections, closes all live connections on their own I/O
   // loops, stops the I/O thread pool, and blocks until shutdown is complete.
   // Must not be called from an I/O worker thread. The base loop must be running
@@ -101,6 +105,7 @@ class TcpServer {
   void set_thread_init_callback(ThreadInitCallback callback) {
     thread_init_callback_ = std::move(callback);
   }
+  void set_error_handler(ErrorCallback callback) { error_handler_ = std::move(callback); }
 
   const std::string& name() const noexcept { return name_; }
   EventLoop* get_loop() const noexcept { return loop_; }
@@ -130,6 +135,7 @@ class TcpServer {
   size_t high_water_mark_ = 64 * 1024 * 1024;
   size_t low_water_mark_ = 0;
   ThreadInitCallback thread_init_callback_;
+  ErrorCallback error_handler_;
   std::atomic<bool> started_{false};
   std::atomic<bool> stopping_{false};
   std::atomic<bool> stopped_{false};

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/coro/Cancel.h>
 #include <cppkit/coro/FrameAllocator.h>
 #include <cppkit/coro/Runtime.h>
@@ -465,6 +466,34 @@ class TaskHandle {
       throw std::logic_error("TaskHandle::join() must not run on the runtime thread");
     }
     return future_.get();
+  }
+
+  Result<T> join_result() noexcept {
+    if (!future_.valid()) {
+      return cppkit::fail(cppkit::errc::k_invalid_state,
+                          "TaskHandle::join_result() on an empty handle");
+    }
+    if (runtime_ != nullptr && runtime_->is_in_runtime_thread()) {
+      return cppkit::fail(cppkit::errc::k_invalid_state,
+                          "TaskHandle::join_result() must not run on the runtime thread");
+    }
+
+    try {
+      if constexpr (std::is_void_v<T>) {
+        future_.get();
+        return cppkit::ok();
+      } else {
+        return future_.get();
+      }
+    } catch (const TaskCancelled& error) {
+      return cppkit::fail(cppkit::errc::k_cancelled, error.what());
+    } catch (const std::system_error& error) {
+      return cppkit::fail(error.code(), error.what());
+    } catch (const std::exception& error) {
+      return cppkit::fail(cppkit::errc::k_unknown, error.what());
+    } catch (...) {
+      return cppkit::fail(cppkit::errc::k_unknown, "unknown exception");
+    }
   }
 
   std::future<T>& future() noexcept { return future_; }

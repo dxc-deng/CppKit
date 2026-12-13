@@ -1,9 +1,11 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/net/Platform.h>
 #include <cppkit/net/UnixAddress.h>
 
 #include <cstddef>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -35,6 +37,7 @@ class UnixSocket {
   void bind(const UnixAddress& address);
   void listen(int backlog = SOMAXCONN);
   void connect(const UnixAddress& address);
+  Status try_connect(const UnixAddress& address);
 
   // Returns an invalid socket when no connection is pending.
   UnixSocket accept(UnixAddress* peer_address = nullptr);
@@ -42,6 +45,12 @@ class UnixSocket {
   io_size send(const void* data, std::size_t len);
   io_size send(std::string_view data) { return send(data.data(), data.size()); }
   io_size receive(void* data, std::size_t len);
+
+  Result<std::size_t> try_send(const void* data, std::size_t len);
+  Result<std::size_t> try_send(std::string_view data) {
+    return try_send(data.data(), data.size());
+  }
+  Result<std::optional<io_size>> try_receive(void* data, std::size_t len);
 
   UnixAddress local_address() const;
   UnixAddress peer_address() const;

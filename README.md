@@ -513,6 +513,29 @@ cppkit::coro::Strand strand(runtime);
 strand.post([] { /* serialized with other strand work */ });
 ```
 
+## Error handling
+
+New fallible APIs return `cppkit::Result<T>` / `cppkit::Status`; `cppkit::Error`
+carries a `std::error_code` plus optional context. Exceptions are reserved for
+programmer errors and coroutine control flow. Legacy throwing APIs remain for
+compatibility, while `try_*` variants, structured parser errors, and error
+callbacks are the preferred interface. See
+[docs/error-model.md](docs/error-model.md) for the detailed model.
+
+```cpp
+auto response = client.try_get(url);
+if (!response) {
+  if (response.error().code() == cppkit::errc::k_timeout) {
+    // deadline expired
+  }
+  return;
+}
+
+if (response->status == 404) {
+  // a normal HTTP result, not an Error
+}
+```
+
 ## Examples
 
 | Example | Description |

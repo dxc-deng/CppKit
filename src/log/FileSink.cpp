@@ -49,10 +49,17 @@ bool FileSink::open_file(bool truncate) {
 
   file_ = std::fopen(path_.c_str(), truncate ? "wb" : "ab");
   if (file_ == nullptr) {
+    last_error_ = Error(std::error_code(errno, std::generic_category()), path_);
     report_open_error();
     return false;
   }
+  last_error_.reset();
   return true;
+}
+
+std::optional<Error> FileSink::last_error() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return last_error_;
 }
 
 void FileSink::close_file() noexcept {

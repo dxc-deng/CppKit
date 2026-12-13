@@ -27,14 +27,19 @@ void HttpResponseStream::set_header(std::string name, std::string value) {
   }
 }
 
-void HttpResponseStream::start() {
+void HttpResponseStream::start() { (void)try_start(); }
+
+Status HttpResponseStream::try_start() {
   std::lock_guard<std::mutex> lock(mutex_);
-  start_locked();
+  return start_locked();
 }
 
-void HttpResponseStream::start_locked() {
-  if (started_ || !connection_) {
-    return;
+Status HttpResponseStream::start_locked() {
+  if (started_) {
+    return cppkit::ok();
+  }
+  if (!connection_) {
+    return cppkit::fail(cppkit::errc::k_closed, "response stream is detached");
   }
   started_ = true;
 
@@ -45,28 +50,45 @@ void HttpResponseStream::start_locked() {
   response.headers.set("Transfer-Encoding", "chunked");
   response.headers.set("Connection", "close");
   response.keep_alive = false;
-  send_locked(serialize(response));
+
+  auto wire = try_serialize(response);
+  if (!wire) {
+    finished_ = true;
+    connection_->force_close();
+    connection_.reset();
+    return std::unexpected(wire.error());
+  }
+  return send_locked(std::move(*wire));
 }
 
-void HttpResponseStream::write(std::string_view chunk) {
+void HttpResponseStream::write(std::string_view chunk) { (void)try_write(chunk); }
+
+Status HttpResponseStream::try_write(std::string_view chunk) {
   if (head_) {
-    return;
+    return cppkit::ok();
   }
 
   std::lock_guard<std::mutex> lock(mutex_);
-  if (finished_ || chunk.empty()) {
-    return;
+  if (finished_) {
+    return cppkit::fail(cppkit::errc::k_closed, "response stream is finished");
   }
-  start_locked();
+  if (chunk.empty()) {
+    return cppkit::ok();
+  }
+
+  Status status = start_locked();
+  if (!status) {
+    return status;
+  }
   if (!connection_) {
-    return;
+    return cppkit::fail(cppkit::errc::k_closed, "response stream is detached");
   }
 
   char size_buffer[32] = {};
   const auto [end, error] = std::to_chars(size_buffer, size_buffer + sizeof(size_buffer),
                                           chunk.size(), 16);
   if (error != std::errc()) {
-    return;
+    return cppkit::fail(cppkit::errc::k_unknown, "chunk size formatting failed");
   }
 
   std::string frame;
@@ -75,23 +97,36 @@ void HttpResponseStream::write(std::string_view chunk) {
   frame += "\r\n";
   frame.append(chunk.data(), chunk.size());
   frame += "\r\n";
-  send_locked(std::move(frame));
+
+  status = send_locked(std::move(frame));
+  if (!status) {
+    finished_ = true;
+    connection_.reset();
+  }
+  return status;
 }
 
-void HttpResponseStream::finish() {
+void HttpResponseStream::finish() { (void)try_finish(); }
+
+Status HttpResponseStream::try_finish() {
   std::lock_guard<std::mutex> lock(mutex_);
   if (finished_) {
-    return;
+    return cppkit::ok();
   }
-  start_locked();
+
+  Status status = start_locked();
+  if (!status) {
+    return status;
+  }
   if (!head_ && connection_) {
-    send_locked("0\r\n\r\n");
+    status = send_locked("0\r\n\r\n");
   }
   finished_ = true;
   net::TcpConnectionPtr connection = std::move(connection_);
   if (connection) {
     connection->shutdown();
   }
+  return status;
 }
 
 void HttpResponseStream::close() {
@@ -116,10 +151,11 @@ bool HttpResponseStream::started() const {
   return started_;
 }
 
-void HttpResponseStream::send_locked(std::string data) {
-  if (connection_) {
-    connection_->send(data);
+Status HttpResponseStream::send_locked(std::string data) {
+  if (!connection_) {
+    return cppkit::fail(cppkit::errc::k_closed, "response stream is detached");
   }
+  return connection_->try_send(data);
 }
 
 void HttpResponseStream::detach() {

@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/log/Sink.h>
 
 #include <cstdio>
+#include <optional>
 #include <string>
 
 namespace cppkit::log {
@@ -22,6 +24,7 @@ class FileSink : public TextSink {
 
   bool is_open() const;
   const std::string& path() const noexcept { return path_; }
+  std::optional<Error> last_error() const;
 
   // Retries opening the file after a failure. Returns true on success.
   bool reopen();
@@ -44,6 +47,9 @@ class FileSink : public TextSink {
   bool fallback_to_stderr_ = true;
   bool flush_each_line_ = false;
   bool failure_reported_ = false;
+
+ protected:
+  mutable std::optional<Error> last_error_;
 };
 
 }  // namespace cppkit::log

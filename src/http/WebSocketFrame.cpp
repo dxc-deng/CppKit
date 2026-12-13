@@ -116,6 +116,9 @@ WebSocketFrameParser::WebSocketFrameParser(bool require_mask, WebSocketFrameLimi
 
 WebSocketFrameParser::Result WebSocketFrameParser::fail(std::string message) {
   error_ = std::move(message);
+  const bool overflow = error_.find("too large") != std::string::npos;
+  parse_error_ = WebSocketParseError{
+      make_error_code(overflow ? errc::k_overflow : errc::k_protocol), error_};
   state_ = Result::k_error;
   return state_;
 }
@@ -271,6 +274,7 @@ void WebSocketFrameParser::reset() {
   buffer_.clear();
   state_ = Result::k_need_more;
   error_.clear();
+  parse_error_ = WebSocketParseError{};
   messages_.clear();
   controls_.clear();
   close_received_ = false;

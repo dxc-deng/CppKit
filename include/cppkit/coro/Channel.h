@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/coro/Cancel.h>
 #include <cppkit/coro/Runtime.h>
 #include <cppkit/coro/Task.h>
@@ -29,8 +30,18 @@ class ChannelSelect;
 
 class ChannelClosed : public std::runtime_error {
  public:
-  ChannelClosed() : std::runtime_error("channel is closed") {}
-  explicit ChannelClosed(const char* message) : std::runtime_error(message) {}
+  ChannelClosed()
+      : std::runtime_error("channel is closed"),
+        error_(make_error_code(errc::k_closed), "channel is closed") {}
+  explicit ChannelClosed(const char* message)
+      : std::runtime_error(message), error_(make_error_code(errc::k_closed), message) {}
+  explicit ChannelClosed(Error error)
+      : std::runtime_error(error.message()), error_(std::move(error)) {}
+
+  const Error& error() const noexcept { return error_; }
+
+ private:
+  Error error_;
 };
 
 // Bounded (capacity > 0) or unbounded (capacity == 0) asynchronous channel.
@@ -154,6 +165,10 @@ class Channel {
     }
   }
 
+  void close(Error reason) {
+    close(std::make_exception_ptr(ChannelClosed(std::move(reason))));
+  }
+
   bool is_closed() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return closed_;
@@ -196,6 +211,19 @@ class Channel {
     return true;
   }
 
+  Status try_send_result(T value) {
+    try {
+      if (!try_send(std::move(value))) {
+        return cppkit::fail(cppkit::errc::k_overflow, "channel capacity reached");
+      }
+      return cppkit::ok();
+    } catch (const ChannelClosed& error) {
+      return std::unexpected(error.error());
+    } catch (const std::exception& error) {
+      return cppkit::fail(cppkit::errc::k_unknown, error.what());
+    }
+  }
+
   // Non-blocking receive. Returns nullopt when no value is queued. Throws
   // ChannelClosed when the channel is closed and empty.
   std::optional<T> try_receive() {
@@ -220,6 +248,16 @@ class Channel {
       (void)sender->request_resume();
     }
     return value;
+  }
+
+  Result<std::optional<T>> try_receive_result() {
+    try {
+      return try_receive();
+    } catch (const ChannelClosed& error) {
+      return std::unexpected(error.error());
+    } catch (const std::exception& error) {
+      return cppkit::fail(cppkit::errc::k_unknown, error.what());
+    }
   }
 
  private:

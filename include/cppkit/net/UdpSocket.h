@@ -1,9 +1,11 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/net/InetAddress.h>
 #include <cppkit/net/Platform.h>
 
 #include <cstddef>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -43,8 +45,19 @@ class UdpSocket {
     return send_to(data.data(), data.size(), address);
   }
 
+  Result<std::size_t> try_send_to(const void* data, std::size_t len,
+                                  const InetAddress& address);
+  Result<std::size_t> try_send_to(std::string_view data, const InetAddress& address) {
+    return try_send_to(data.data(), data.size(), address);
+  }
+
   // Returns -1 with last_error() set when no datagram is available.
   io_size receive_from(void* data, std::size_t len, InetAddress* peer_address = nullptr);
+
+  // nullopt means no datagram is currently available. A zero-length datagram
+  // is represented as optional containing 0.
+  Result<std::optional<io_size>> try_receive_from(void* data, std::size_t len,
+                                                  InetAddress* peer_address = nullptr);
 
   void close() noexcept;
 

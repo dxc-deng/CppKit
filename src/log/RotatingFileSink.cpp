@@ -55,6 +55,7 @@ void RotatingFileSink::rotate() {
     (void)std::filesystem::rename(path_, rotated_path(1), error);
     if (error) {
       rotation_failed_ = true;
+      last_error_ = Error(error, rotated_path(1));
       std::fprintf(stderr,
                    "[CppKit][log] failed to rotate '%s': %s; continuing with the active file\n",
                    path_.c_str(), error.message().c_str());

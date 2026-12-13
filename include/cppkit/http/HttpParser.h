@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/http/HttpTypes.h>
 
 #include <cstddef>
@@ -17,6 +18,12 @@ enum class ParseState {
 struct ParseLimits {
   std::size_t max_header_bytes = 64 * 1024;
   std::size_t max_body_bytes = 64 * 1024 * 1024;
+};
+
+struct ParseError {
+  std::error_code code;
+  std::string detail;
+  int http_status = 400;
 };
 
 // Incremental HTTP/1.x parser for one message at a time. Leftover bytes after a
@@ -39,6 +46,12 @@ class HttpParser {
   ParseState state() const noexcept { return state_; }
   const std::string& error() const noexcept { return error_; }
   int error_status() const noexcept { return error_status_; }
+
+  // Structured error accessor; null when the parser is not in k_error state.
+  const ParseError* parse_error() const noexcept {
+    return state_ == ParseState::k_error ? &parse_error_ : nullptr;
+  }
+
   std::size_t buffered_bytes() const noexcept { return buffer_.size(); }
 
   HttpRequest take_request();
@@ -67,6 +80,7 @@ class HttpParser {
   ParseState state_ = ParseState::k_need_more;
   std::string error_;
   int error_status_ = 400;
+  ParseError parse_error_;
 
   HttpRequest request_;
   HttpResponse response_;

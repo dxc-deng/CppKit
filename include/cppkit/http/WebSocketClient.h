@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/http/WebSocketFrame.h>
 #include <cppkit/net/Platform.h>
 
@@ -32,6 +33,7 @@ class WebSocketClient {
   WebSocketClient& operator=(const WebSocketClient&) = delete;
 
   void connect(std::string_view url);
+  Status try_connect(std::string_view url);
   bool connected() const noexcept { return connected_; }
   const std::string& protocol() const noexcept { return protocol_; }
 
@@ -39,8 +41,16 @@ class WebSocketClient {
   void send_binary(std::string_view data);
   void ping(std::string_view payload = {});
 
+  Status try_send_text(std::string_view text);
+  Status try_send_binary(std::string_view data);
+  Status try_ping(std::string_view payload = {});
+
   // Returns nullopt when the connection is closed.
   std::optional<WebSocketMessage> receive();
+
+  // nullopt means the peer closed the connection; timeout, protocol, and I/O
+  // failures are Error values.
+  Result<std::optional<WebSocketMessage>> try_receive();
 
   void close(std::uint16_t code = 1000, std::string_view reason = {});
 

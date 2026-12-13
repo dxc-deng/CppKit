@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/net/Callbacks.h>
 #include <cppkit/net/InetAddress.h>
 #include <cppkit/net/Socket.h>
@@ -27,10 +28,13 @@ class TcpClient {
   TcpClient& operator=(TcpClient&&) = delete;
 
  public:
+  using ConnectCallback = std::function<void(Status)>;
+
   TcpClient(EventLoop* loop, const InetAddress& server_address, std::string name = "TcpClient");
   ~TcpClient();
 
   void connect();
+  void connect(ConnectCallback callback);
   void disconnect();
 
   TcpConnectionPtr connection() const;
@@ -42,8 +46,13 @@ class TcpClient {
   void set_write_complete_callback(WriteCompleteCallback callback) {
     write_complete_callback_ = std::move(callback);
   }
+  // Legacy raw error callback. Prefer set_error_handler(), which preserves
+  // error category and context.
   void set_error_callback(std::function<void(int)> callback) {
     error_callback_ = std::move(callback);
+  }
+  void set_error_handler(ErrorCallback callback) {
+    error_handler_ = std::move(callback);
   }
   void set_retry_delay(std::chrono::milliseconds delay);
   void set_max_retries(int max_retries);
@@ -70,6 +79,8 @@ class TcpClient {
                      const InetAddress& peer_address);
   void remove_connection(const TcpConnectionPtr& connection);
   void schedule_reconnect();
+  void start_connect();
+  void report_connect_result(const Error* error);
 
   EventLoop* loop_;
   const std::string name_;
@@ -82,6 +93,8 @@ class TcpClient {
   MessageCallback message_callback_;
   WriteCompleteCallback write_complete_callback_;
   std::function<void(int)> error_callback_;
+  ErrorCallback error_handler_;
+  ConnectCallback connect_callback_;
 
   std::atomic<bool> connect_{false};
   int next_connection_id_ = 1;

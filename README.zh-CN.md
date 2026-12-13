@@ -500,6 +500,27 @@ cppkit::coro::Strand strand(runtime);
 strand.post([] { /* 与同一 Strand 的其他任务串行 */ });
 ```
 
+## 错误处理
+
+新的可恢复 API 返回 `cppkit::Result<T>` / `cppkit::Status`；`cppkit::Error` 同时
+保留 `std::error_code` 和可选上下文。异常只用于程序员错误和协程控制流。旧抛异常
+接口继续兼容，新代码优先使用 `try_*`、结构化解析错误和错误回调。完整规则见
+[docs/error-model.md](docs/error-model.md)。
+
+```cpp
+auto response = client.try_get(url);
+if (!response) {
+  if (response.error().code() == cppkit::errc::k_timeout) {
+    // 超时
+  }
+  return;
+}
+
+if (response->status == 404) {
+  // 正常 HTTP 结果，不是 Error
+}
+```
+
 ## 示例
 
 | 示例 | 说明 |

@@ -181,6 +181,24 @@
 - 新增握手、帧、分片、控制帧、masking 校验和 server/client 集成测试。
 - 示例：`examples/http/ws_echo_server.cpp`、`ws_client.cpp`。
 
+## 错误模型（已完成）
+
+- [x] 新增 `cppkit::Error`、`Result<T>`、`Status`、`cppkit_category` 和统一错误码
+  `cppkit::errc`。
+- [x] net：`InetAddress::try_resolve*`、`TcpServer::try_start`、`TcpClient`
+  `ErrorCallback`/`ConnectCallback`、`TcpConnection::try_send`、
+  UDP/Unix `try_*`、`EventLoopThread::try_start_loop`。
+- [x] http/websocket：`ParseError`、`try_serialize`、`HttpClient::try_*`、
+  `HttpResponseStream::try_*`、`WebSocketClient::try_*`、
+  `HttpServer/WebSocketServer::try_start` 与错误回调。
+- [x] coro：`TaskHandle::join_result`、`Channel::try_*_result`、
+  `Channel::close(Error)` 和 `ChannelClosed::error`。
+- [x] ThreadPool：`try_post`、`try_submit`、`try_schedule_after`。
+- [x] log：`Logger::set_error_handler`、sink 错误上报、`FileSink::last_error`。
+- [x] TcpConnection/HTTP/WebSocket/Log/ThreadPool 边界的异常防火墙。
+- [x] 文档：[docs/error-model.md](docs/error-model.md)。
+- [ ] 1.0 前标记/移除旧的 `int` 错误回调、字符串错误访问器和 `0` 哨兵接口。
+
 ## 稳定性与生命周期修复（已完成）
 
 - [x] `HttpServer` / `WebSocketServer` 析构时先停止底层 `TcpServer`，再销毁路由表、

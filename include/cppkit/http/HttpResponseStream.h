@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/http/HttpTypes.h>
 #include <cppkit/net/TcpConnection.h>
 
@@ -27,6 +28,10 @@ class HttpResponseStream : public std::enable_shared_from_this<HttpResponseStrea
   void finish();
   void close();
 
+  Status try_start();
+  Status try_write(std::string_view chunk);
+  Status try_finish();
+
   bool active() const;
   bool started() const;
 
@@ -35,8 +40,8 @@ class HttpResponseStream : public std::enable_shared_from_this<HttpResponseStrea
 
   HttpResponseStream(net::TcpConnectionPtr connection, Version version, bool head);
 
-  void start_locked();
-  void send_locked(std::string data);
+  Status start_locked();
+  Status send_locked(std::string data);
   void detach();
 
   mutable std::mutex mutex_;

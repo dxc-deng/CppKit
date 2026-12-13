@@ -2,6 +2,10 @@ if(NOT COMMAND cppkit_add_test)
   include("${CMAKE_CURRENT_LIST_DIR}/../cmake/CppKitHelpers.cmake")
 endif()
 
+cppkit_add_test(cppkit_core_tests
+  SOURCES test_error.cpp
+  LIBS CppKit::cppkit)
+
 cppkit_add_test(cppkit_thread_pool_tests
   SOURCES test_thread_pool.cpp
   LIBS CppKit::cppkit)
@@ -12,6 +16,7 @@ cppkit_add_test(cppkit_log_tests
     log/test_formatter.cpp
     log/test_sinks.cpp
     log/test_async_sink.cpp
+    log/test_log_error.cpp
   LIBS CppKit::cppkit)
 
 cppkit_add_test(cppkit_coro_tests
@@ -24,11 +29,13 @@ cppkit_add_test(cppkit_coro_tests
     coro/test_coro_async_generator.cpp
     coro/test_coro_select.cpp
     coro/test_coro_strand.cpp
+    coro/test_coro_error.cpp
   LIBS CppKit::cppkit)
 
 cppkit_add_test(cppkit_net_tests
   SOURCES
     net/test_buffer.cpp
+    net/test_error_model.cpp
     net/test_coro.cpp
     net/test_coro_cancel.cpp
     net/test_event_loop.cpp
@@ -44,6 +51,7 @@ cppkit_add_test(cppkit_net_tests
 
 cppkit_add_test(cppkit_http_tests
   SOURCES
+    http/test_error_model.cpp
     http/test_http_parser.cpp
     http/test_http_serializer.cpp
     http/test_http_server.cpp

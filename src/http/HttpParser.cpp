@@ -364,6 +364,14 @@ ParseState HttpParser::parse_chunked_body() {
 ParseState HttpParser::fail(std::string message, int status) {
   error_ = std::move(message);
   error_status_ = status;
+
+  errc code = errc::k_protocol;
+  if (status == 413 || status == 431) {
+    code = errc::k_overflow;
+  } else if (status == 505) {
+    code = errc::k_unsupported;
+  }
+  parse_error_ = ParseError{make_error_code(code), error_, status};
   state_ = ParseState::k_error;
   return state_;
 }
@@ -390,6 +398,7 @@ void HttpParser::reset() {
   state_ = ParseState::k_need_more;
   error_.clear();
   error_status_ = 400;
+  parse_error_ = ParseError{};
   request_ = HttpRequest{};
   response_ = HttpResponse{};
   headers_parsed_ = false;

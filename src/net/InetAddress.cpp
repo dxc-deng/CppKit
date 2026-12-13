@@ -64,7 +64,7 @@ InetAddress::InetAddress(const sockaddr* address, socklen_t length) noexcept {
   }
 }
 
-InetAddress InetAddress::resolve(std::string_view host, uint16_t port) {
+Result<InetAddress> InetAddress::try_resolve(std::string_view host, uint16_t port) {
   sockets::ensure_winsock();
 
   const std::string host_string(host);
@@ -76,7 +76,8 @@ InetAddress InetAddress::resolve(std::string_view host, uint16_t port) {
   addrinfo* result = nullptr;
   const int rc = ::getaddrinfo(host_string.c_str(), port_string.c_str(), &hints, &result);
   if (rc != 0 || result == nullptr) {
-    throw std::runtime_error("getaddrinfo(" + host_string + ") failed: " + ::gai_strerror(rc));
+    return cppkit::fail(cppkit::errc::k_resolution_failed,
+                        "getaddrinfo(" + host_string + "): " + ::gai_strerror(rc));
   }
 
   InetAddress resolved(result->ai_addr, static_cast<socklen_t>(result->ai_addrlen));
@@ -84,11 +85,33 @@ InetAddress InetAddress::resolve(std::string_view host, uint16_t port) {
   return resolved;
 }
 
+InetAddress InetAddress::resolve(std::string_view host, uint16_t port) {
+  auto result = try_resolve(host, port);
+  if (!result) {
+    throw std::runtime_error(result.error().message());
+  }
+  return std::move(*result);
+}
+
 std::future<InetAddress> InetAddress::resolve_async(ThreadPool& pool, std::string host,
                                                     uint16_t port) {
   return pool.submit([host = std::move(host), port]() mutable {
     return resolve(host, port);
   });
+}
+
+std::future<Result<InetAddress>> InetAddress::try_resolve_async(ThreadPool& pool,
+                                                                std::string host,
+                                                                uint16_t port) {
+  try {
+    return pool.submit([host = std::move(host), port]() mutable {
+      return try_resolve(host, port);
+    });
+  } catch (const std::exception& error) {
+    std::promise<Result<InetAddress>> promise;
+    promise.set_value(cppkit::fail(cppkit::errc::k_shutdown, error.what()));
+    return promise.get_future();
+  }
 }
 
 uint16_t InetAddress::port() const noexcept {

@@ -87,7 +87,11 @@ ParsedUrl parse_url(std::string_view url) {
   }
 
   ParsedUrl parsed;
-  parsed.address = net::InetAddress::resolve(host, port);
+  auto resolved = net::InetAddress::try_resolve(host, port);
+  if (!resolved) {
+    throw std::system_error(resolved.error().code(), resolved.error().message());
+  }
+  parsed.address = std::move(*resolved);
   parsed.host_header = host.find(':') != std::string::npos ? "[" + host + "]" : host;
   if (port != 80) {
     parsed.host_header += ":" + std::to_string(port);
@@ -101,7 +105,8 @@ void wait_fd(net::socket_t fd, bool for_write, std::chrono::steady_clock::time_p
   while (true) {
     const auto now = std::chrono::steady_clock::now();
     if (now >= deadline) {
-      throw std::runtime_error(std::string("HTTP client timeout during ") + what);
+      throw std::system_error(cppkit::make_error_code(cppkit::errc::k_timeout),
+                              std::string("HTTP client timeout during ") + what);
     }
     const auto remaining =
         std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
@@ -129,7 +134,8 @@ void wait_fd(net::socket_t fd, bool for_write, std::chrono::steady_clock::time_p
       return;
     }
     if (ready == 0) {
-      throw std::runtime_error(std::string("HTTP client timeout during ") + what);
+      throw std::system_error(cppkit::make_error_code(cppkit::errc::k_timeout),
+                              std::string("HTTP client timeout during ") + what);
     }
     const int error = net::sockets::last_error();
     if (!net::sockets::is_interrupted(error)) {
@@ -211,7 +217,11 @@ HttpResponse HttpClient::perform(const HttpRequest& request,
                                  const net::InetAddress& address) {
   net::sockets::ensure_winsock();
   const std::string key = address.to_ip_port();
-  const std::string wire = serialize(request);
+  auto serialized = try_serialize(request);
+  if (!serialized) {
+    throw std::system_error(serialized.error().code(), serialized.error().message());
+  }
+  const std::string wire = std::move(*serialized);
 
   for (int attempt = 0; attempt < 2; ++attempt) {
     const net::socket_t pooled = acquire_connection(key);
@@ -293,7 +303,9 @@ HttpResponse HttpClient::perform(const HttpRequest& request,
             return response;
           }
           if (state == ParseState::k_error) {
-            throw std::runtime_error("HTTP response parse error: " + parser.error());
+            throw std::system_error(
+                cppkit::make_error_code(cppkit::errc::k_protocol),
+                "HTTP response parse error: " + parser.error());
           }
           continue;
         }
@@ -304,8 +316,9 @@ HttpResponse HttpClient::perform(const HttpRequest& request,
             net::sockets::close(fd);
             return response;
           }
-          throw std::runtime_error("HTTP response ended unexpectedly: " +
-                                   parser.error());
+          throw std::system_error(
+              cppkit::make_error_code(cppkit::errc::k_protocol),
+              "HTTP response ended unexpectedly: " + parser.error());
         }
         const int error = net::sockets::last_error();
         if (net::sockets::is_would_block(error) ||
@@ -327,7 +340,32 @@ HttpResponse HttpClient::perform(const HttpRequest& request,
     }
   }
 
-  throw std::runtime_error("HttpClient request failed");
+  throw std::system_error(cppkit::make_error_code(cppkit::errc::k_unknown),
+                          "HttpClient request failed");
+}
+
+Result<HttpResponse> HttpClient::try_request(Method method, std::string_view url,
+                                             std::string body, HttpHeaders headers) {
+  try {
+    return request(method, url, std::move(body), std::move(headers));
+  } catch (const std::system_error& error) {
+    return cppkit::fail(error.code(), error.what());
+  } catch (const std::invalid_argument& error) {
+    return cppkit::fail(cppkit::errc::k_invalid_url, error.what());
+  } catch (const std::exception& error) {
+    return cppkit::fail(cppkit::errc::k_unknown, error.what());
+  }
+}
+
+Result<HttpResponse> HttpClient::try_get(std::string_view url, HttpHeaders headers) {
+  return try_request(Method::k_get, url, {}, std::move(headers));
+}
+
+Result<HttpResponse> HttpClient::try_post(std::string_view url, std::string body,
+                                          std::string content_type,
+                                          HttpHeaders headers) {
+  headers.set("Content-Type", std::move(content_type));
+  return try_request(Method::k_post, url, std::move(body), std::move(headers));
 }
 
 }  // namespace cppkit::http

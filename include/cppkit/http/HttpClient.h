@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/http/HttpTypes.h>
 #include <cppkit/net/InetAddress.h>
 
@@ -37,6 +38,15 @@ class HttpClient {
 
   HttpResponse request(Method method, std::string_view url, std::string body = {},
                        HttpHeaders headers = {});
+
+  // Non-throwing variants. HTTP 4xx/5xx are successful results carrying the
+  // response status; transport, timeout, and parse failures are Error values.
+  Result<HttpResponse> try_get(std::string_view url, HttpHeaders headers = {});
+  Result<HttpResponse> try_post(std::string_view url, std::string body,
+                                std::string content_type = "text/plain",
+                                HttpHeaders headers = {});
+  Result<HttpResponse> try_request(Method method, std::string_view url,
+                                   std::string body = {}, HttpHeaders headers = {});
 
  private:
   HttpResponse perform(const HttpRequest& request, const net::InetAddress& address);

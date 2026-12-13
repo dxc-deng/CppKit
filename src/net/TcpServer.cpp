@@ -55,17 +55,27 @@ void TcpServer::set_thread_num(int num_threads) {
   thread_pool_->set_thread_num(num_threads);
 }
 
-bool TcpServer::start() {
-  if (stopped_.load() || stopping_.load()) {
-    return false;
+bool TcpServer::start() { return static_cast<bool>(try_start()); }
+
+Status TcpServer::try_start() {
+  if (stopped_.load()) {
+    return cppkit::fail(cppkit::errc::k_shutdown, name_ + " is stopped");
+  }
+  if (stopping_.load()) {
+    return cppkit::fail(cppkit::errc::k_shutdown, name_ + " is stopping");
   }
   if (started_.exchange(true)) {
-    return false;
+    return cppkit::fail(cppkit::errc::k_invalid_state, name_ + " is already started");
   }
 
-  thread_pool_->start(thread_init_callback_);
-  loop_->run_in_loop([this] { acceptor_->listen(); });
-  return true;
+  try {
+    thread_pool_->start(thread_init_callback_);
+    loop_->run_in_loop([this] { acceptor_->listen(); });
+  } catch (...) {
+    started_.store(false);
+    return std::unexpected(cppkit::from_exception(std::current_exception()));
+  }
+  return cppkit::ok();
 }
 
 void TcpServer::stop() {
@@ -191,6 +201,9 @@ void TcpServer::new_connection(socket_t sockfd, const InetAddress& peer_address)
   connection->set_connection_callback(connection_callback_);
   connection->set_message_callback(message_callback_);
   connection->set_write_complete_callback(write_complete_callback_);
+  if (error_handler_) {
+    connection->set_error_callback(error_handler_);
+  }
   connection->set_timeouts(options_.read_timeout, options_.idle_timeout, options_.write_timeout);
   connection->set_max_output_buffer_size(options_.max_output_buffer_size);
   if (high_water_mark_callback_) {

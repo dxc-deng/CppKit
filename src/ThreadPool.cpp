@@ -85,6 +85,10 @@ ThreadPool::~ThreadPool() { shutdown(true); }
 bool ThreadPool::post(Task task) { return post(std::move(task), Priority::k_normal); }
 
 bool ThreadPool::post(Task task, Priority priority) {
+  return static_cast<bool>(enqueue(std::move(task), 0, {}, priority));
+}
+
+Status ThreadPool::try_post(Task task, Priority priority) {
   return enqueue(std::move(task), 0, {}, priority);
 }
 
@@ -209,17 +213,20 @@ bool ThreadPool::push_to_worker(Entry& entry, Priority priority) {
   return false;
 }
 
-bool ThreadPool::enqueue(Task task, std::uint64_t id, std::function<void()> on_cancel,
-                         Priority priority) {
+Status ThreadPool::enqueue(Task task, std::uint64_t id,
+                           std::function<void()> on_cancel, Priority priority) {
   if (!begin_post()) {
     rejected_tasks_.fetch_add(1, std::memory_order_relaxed);
-    return false;
+    return cppkit::fail(cppkit::errc::k_shutdown, name_ + " is shutting down");
   }
 
   if (!reserve_slot()) {
     end_post();
     rejected_tasks_.fetch_add(1, std::memory_order_relaxed);
-    return false;
+    if (stopping_.load(std::memory_order_acquire)) {
+      return cppkit::fail(cppkit::errc::k_shutdown, name_ + " is shutting down");
+    }
+    return cppkit::fail(cppkit::errc::k_overflow, name_ + " queue is full");
   }
 
   Entry entry{id, std::move(task), std::move(on_cancel)};
@@ -227,11 +234,11 @@ bool ThreadPool::enqueue(Task task, std::uint64_t id, std::function<void()> on_c
     note_dequeued();
     end_post();
     rejected_tasks_.fetch_add(1, std::memory_order_relaxed);
-    return false;
+    return cppkit::fail(cppkit::errc::k_rejected, name_ + " has no accepting worker");
   }
 
   end_post();
-  return true;
+  return cppkit::ok();
 }
 
 bool ThreadPool::pop_own(Worker* worker, Entry* entry) {
@@ -356,6 +363,15 @@ std::uint64_t ThreadPool::schedule_after(std::chrono::milliseconds delay, Task t
     active_timers_[id] = std::move(entry);
   }
   timer_cv_.notify_all();
+  return id;
+}
+
+Result<std::uint64_t> ThreadPool::try_schedule_after(std::chrono::milliseconds delay,
+                                                     Task task) {
+  const std::uint64_t id = schedule_after(delay, std::move(task));
+  if (id == 0) {
+    return cppkit::fail(cppkit::errc::k_shutdown, name_ + " is shutting down");
+  }
   return id;
 }
 

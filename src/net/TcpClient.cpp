@@ -3,8 +3,10 @@
 #include <cppkit/log/Logger.h>
 #include <cppkit/net/Connector.h>
 #include <cppkit/net/EventLoop.h>
+#include <cppkit/net/SocketsOps.h>
 #include <cppkit/net/TcpConnection.h>
 
+#include <exception>
 #include <utility>
 
 namespace cppkit::net {
@@ -18,9 +20,20 @@ TcpClient::TcpClient(EventLoop* loop, const InetAddress& server_address, std::st
         new_connection(std::move(socket), local_address, peer_address);
       });
   connector_->set_error_callback([this](int error) {
+    const Error failure(sockets::make_error_code(error), name_);
     if (error_callback_) {
-      error_callback_(error);
+      try {
+        error_callback_(error);
+      } catch (...) {
+      }
     }
+    if (error_handler_) {
+      try {
+        error_handler_(failure);
+      } catch (...) {
+      }
+    }
+    report_connect_result(&failure);
     if (connect_.load() && auto_reconnect_) {
       schedule_reconnect();
     }
@@ -42,10 +55,43 @@ TcpClient::~TcpClient() {
 }
 
 void TcpClient::connect() {
+  connect_callback_ = {};
+  start_connect();
+}
+
+void TcpClient::connect(ConnectCallback callback) {
+  connect_callback_ = std::move(callback);
+  start_connect();
+}
+
+void TcpClient::start_connect() {
   connect_.store(true);
   reconnect_timer_.cancel();
   reconnect_attempts_ = 0;
   connector_->start();
+}
+
+void TcpClient::report_connect_result(const Error* error) {
+  if (!connect_callback_) {
+    return;
+  }
+
+  auto callback = std::move(connect_callback_);
+  connect_callback_ = {};
+  try {
+    if (error != nullptr) {
+      callback(Status(std::unexpected(*error)));
+    } else {
+      callback(cppkit::ok());
+    }
+  } catch (...) {
+    if (error_handler_) {
+      try {
+        error_handler_(from_exception(std::current_exception()));
+      } catch (...) {
+      }
+    }
+  }
 }
 
 void TcpClient::disconnect() {
@@ -91,6 +137,9 @@ void TcpClient::new_connection(Socket socket, const InetAddress& local_address,
   connection->set_connection_callback(connection_callback_);
   connection->set_message_callback(message_callback_);
   connection->set_write_complete_callback(write_complete_callback_);
+  if (error_handler_) {
+    connection->set_error_callback(error_handler_);
+  }
   connection->set_close_callback(
       [this](const TcpConnectionPtr& conn) { remove_connection(conn); });
 
@@ -100,6 +149,7 @@ void TcpClient::new_connection(Socket socket, const InetAddress& local_address,
   }
 
   connection->connect_established();
+  report_connect_result(nullptr);
 }
 
 void TcpClient::remove_connection(const TcpConnectionPtr& connection) {

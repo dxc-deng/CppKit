@@ -101,4 +101,24 @@ std::string serialize(const HttpResponse& response, bool include_body) {
   return output;
 }
 
+Result<std::string> try_serialize(const HttpRequest& request) {
+  try {
+    return serialize(request);
+  } catch (const std::invalid_argument& error) {
+    return cppkit::fail(cppkit::errc::k_protocol, error.what());
+  } catch (const std::exception& error) {
+    return cppkit::fail(cppkit::errc::k_unknown, error.what());
+  }
+}
+
+Result<std::string> try_serialize(const HttpResponse& response, bool include_body) {
+  try {
+    return serialize(response, include_body);
+  } catch (const std::invalid_argument& error) {
+    return cppkit::fail(cppkit::errc::k_protocol, error.what());
+  } catch (const std::exception& error) {
+    return cppkit::fail(cppkit::errc::k_unknown, error.what());
+  }
+}
+
 }  // namespace cppkit::http

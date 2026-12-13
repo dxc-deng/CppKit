@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/log/Formatter.h>
 #include <cppkit/log/LogLevel.h>
 #include <cppkit/log/LogRecord.h>
@@ -45,6 +46,13 @@ class Logger {
   void remove_sink(const std::shared_ptr<Sink>& sink);
   void clear_sinks();
   std::vector<std::shared_ptr<Sink>> sinks() const;
+
+  // Receives sink failures (open/write/rotate/flush). Logging itself remains
+  // noexcept; the handler must not throw.
+  void set_error_handler(ErrorCallback handler) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    error_handler_ = std::move(handler);
+  }
 
   // Logs a preformatted message. The location is optional; callers that need
   // file/line metadata can pass std::source_location::current().
@@ -154,6 +162,7 @@ class Logger {
   mutable std::mutex mutex_;
   std::shared_ptr<const SinkList> sinks_;
   std::string pattern_;
+  ErrorCallback error_handler_;
 };
 
 // Creates a new logger and registers it by name. Throws std::invalid_argument
