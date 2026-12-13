@@ -148,9 +148,9 @@ std::unexpected<Error> fail(std::error_code code, std::string context = {});
 ### log
 
 - 日志调用保持 `noexcept`，sink 异常不会传播到调用点。
-- `Logger::set_error_handler()` 接收 sink 写入/刷新失败。
+- `Logger::set_error_handler()` 接收 sink 抛出的写入/刷新失败。
 - `FileSink::last_error()` / `RotatingFileSink` 继承的 `last_error()` 暴露最近一次
-  打开或轮转错误。
+  打开或轮转错误（这类内部失败不会从日志调用点抛出）。
 
 ## 边界规则
 
