@@ -20,6 +20,7 @@ cppkit_add_test(cppkit_coro_tests
     coro/test_coro_cancel.cpp
     coro/test_coro_primitives.cpp
     coro/test_coro_combinators.cpp
+    coro/test_coro_generator.cpp
   LIBS CppKit::cppkit)
 
 cppkit_add_test(cppkit_net_tests

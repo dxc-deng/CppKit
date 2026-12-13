@@ -170,6 +170,12 @@ WebSocketServer::WebSocketServer(net::EventLoop* loop,
 }
 
 WebSocketServer::~WebSocketServer() {
+  // Stop while all members are still alive: TcpServer teardown invokes the
+  // per-connection callbacks, which access connections_ and the handlers.
+  try {
+    server_.stop();
+  } catch (...) {
+  }
   server_.set_connection_callback({});
   server_.set_message_callback({});
 }

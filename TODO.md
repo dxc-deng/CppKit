@@ -176,6 +176,17 @@
 - 新增握手、帧、分片、控制帧、masking 校验和 server/client 集成测试。
 - 示例：`examples/http/ws_echo_server.cpp`、`ws_client.cpp`。
 
+## 稳定性与生命周期修复（已完成）
+
+- [x] `HttpServer` / `WebSocketServer` 析构时先停止底层 `TcpServer`，再销毁路由表、
+  连接表和 handler，避免 `TcpServer` 成员析构期间回调访问已销毁成员。
+- [x] `TcpConnection` 关闭时 `shutdown(SHUT_WR)` 失败（如 Windows
+  `WSAECONNABORTED`）不再抛异常，避免异常逃逸事件循环导致 `std::terminate`。
+- [x] 新增“带活跃连接析构 WebSocketServer”回归测试；修正测试中依赖回调/指标
+  时序的断言，以及直接对 `EventLoopThread` 裸 `EventLoop*` 调用 `quit()` 的竞争。
+- [x] Linux debug 全量 60 次、HTTP 500 次；ASan/UBSan net 100 次、HTTP 50 次；
+  TSan net 40 次、HTTP 50 次；Windows Debug/ASan HTTP 各 500 次压力通过。
+
 ## 工程后续
 
 - [ ] 配置 git remote，实际触发 Windows/Linux CI。
@@ -184,10 +195,12 @@
 
 ## P2 — 进阶
 
-- [ ] Generator / async generator / `yield`。
+- [x] 同步 `Generator<T>`：`co_yield`、惰性迭代、move-only 值和异常传播。
+- [x] 协程帧 allocator 定制：`set_frame_allocator()` / `get_frame_allocator()`，
+  `Task` 与 `Generator` 共用。
+- [ ] async generator（`co_await` + `co_yield`）。
 - [ ] 多 Channel 的 `select`。
 - [ ] Work-stealing Runtime，以及可选的 strand/executor 亲和性。
-- [ ] 协程帧 allocator 定制。
 - [ ] 取消路径 fuzz 测试和长时间压力测试。
 - [ ] 如果 net 继续变大，考虑将其拆分为独立库。
   该事项暂缓：`EventLoop` 继承自 `coro::Runtime`，拆分需要修改公共 API。

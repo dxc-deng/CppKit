@@ -75,6 +75,12 @@ HttpServer::HttpServer(net::EventLoop* loop, const net::InetAddress& listen_addr
 }
 
 HttpServer::~HttpServer() {
+  // Stop while all members are still alive: TcpServer teardown invokes the
+  // per-connection callbacks, which access options_ and the route table.
+  try {
+    server_.stop();
+  } catch (...) {
+  }
   server_.set_connection_callback({});
   server_.set_message_callback({});
 }

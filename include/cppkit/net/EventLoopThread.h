@@ -23,6 +23,8 @@ class EventLoopThread {
   explicit EventLoopThread(ThreadInitCallback callback = {}, std::string name = "EventLoopThread");
   ~EventLoopThread();
 
+  // Returns the loop owned by the worker thread. The pointer is valid only
+  // while the loop is running; use stop() to shut it down and join the thread.
   EventLoop* start_loop();
 
   // Stops the loop and joins the worker thread. Idempotent.

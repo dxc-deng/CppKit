@@ -102,8 +102,8 @@ TEST(TcpServerLifecycle, StopClosesLiveConnections) {
   });
   await_void(client_destroyed_future, "client destruction");
 
-  client_loop->quit();
-  server_loop->quit();
+  client_thread.stop();
+  server_thread.stop();
 }
 
 TEST(TcpServerLifecycle, StopWithoutStartIsSafe) {
@@ -119,7 +119,7 @@ TEST(TcpServerLifecycle, StopWithoutStartIsSafe) {
   EXPECT_FALSE(server.start());
   EXPECT_EQ(server.connection_count(), 0u);
 
-  loop->quit();
+  loop_thread.stop();
 }
 
 TEST(TcpServerLifecycle, DestructorStopsLiveServer) {
@@ -158,8 +158,8 @@ TEST(TcpServerLifecycle, DestructorStopsLiveServer) {
   });
   await_void(client_destroyed_future, "destructor client cleanup");
 
-  client_loop->quit();
-  server_loop->quit();
+  client_thread.stop();
+  server_thread.stop();
 }
 
 TEST(CoroServerLifecycle, StopClosesLiveHandlers) {
@@ -211,6 +211,6 @@ TEST(CoroServerLifecycle, StopClosesLiveHandlers) {
   });
   await_void(client_destroyed_future, "coro client cleanup");
 
-  client_loop->quit();
-  server_loop->quit();
+  client_thread.stop();
+  server_thread.stop();
 }

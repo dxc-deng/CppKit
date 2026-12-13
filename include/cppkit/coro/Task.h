@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cppkit/coro/Cancel.h>
+#include <cppkit/coro/FrameAllocator.h>
 #include <cppkit/coro/Runtime.h>
 
 #include <chrono>
@@ -41,6 +42,14 @@ struct FinalAwaiter {
 };
 
 struct PromiseBase {
+  static void* operator new(std::size_t size) { return detail::allocate_frame(size); }
+  static void operator delete(void* pointer, std::size_t size) noexcept {
+    detail::deallocate_frame(pointer, size);
+  }
+  static void operator delete(void* pointer) noexcept {
+    detail::deallocate_frame(pointer, 0);
+  }
+
   std::coroutine_handle<> continuation{};
   bool detached = false;
   std::exception_ptr exception;

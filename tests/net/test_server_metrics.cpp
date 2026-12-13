@@ -85,6 +85,13 @@ TEST(TcpServerMetrics, TracksConnectionsAndBytes) {
   client.connection()->send("hello metrics");
   EXPECT_EQ(await_future(echoed_future, "echo"), std::string("hello metrics"));
 
+  wait_until(
+      [&] {
+        const TcpServer::Metrics metrics = server.metrics();
+        return metrics.bytes_received >= 13 && metrics.bytes_sent >= 13;
+      },
+      "byte metrics");
+
   {
     const TcpServer::Metrics metrics = server.metrics();
     EXPECT_EQ(metrics.accepted_connections, std::uint64_t{1});

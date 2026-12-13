@@ -138,7 +138,7 @@ TEST(CoroCancel, EventLoopStopCancelsSleep) {
   EXPECT_TRUE(cancelled_join);
   EXPECT_TRUE(caught.load());
 
-  loop->quit();
+  loop_thread.stop();
 }
 
 TEST(CoroCancel, ReadCancellationOnNetConnection) {

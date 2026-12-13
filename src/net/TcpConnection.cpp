@@ -6,6 +6,7 @@
 #include <cppkit/net/SocketsOps.h>
 
 #include <cassert>
+#include <system_error>
 #include <utility>
 
 namespace cppkit::net {
@@ -342,7 +343,12 @@ void TcpConnection::shutdown_in_loop() {
     return;
   }
   if (!channel_->is_writing()) {
-    socket_.shutdown_write();
+    try {
+      socket_.shutdown_write();
+    } catch (const std::system_error&) {
+      // Best-effort: the peer may already have reset or aborted the connection.
+      // Throwing here would escape an I/O callback and terminate the process.
+    }
   }
 }
 

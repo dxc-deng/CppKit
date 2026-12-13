@@ -85,6 +85,7 @@ set(CPPKIT_SOURCES
   src/log/Sink.cpp
 
   src/coro/Cancel.cpp
+  src/coro/FrameAllocator.cpp
   src/coro/Task.cpp
   src/coro/ThreadPoolRuntime.cpp
 

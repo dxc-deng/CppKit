@@ -7,8 +7,9 @@
 #include <cppkit/net/EventLoopThread.h>
 #include <cppkit/net/InetAddress.h>
 
-#include <atomic>
 #include <chrono>
+#include <future>
+#include <memory>
 #include <string>
 
 using namespace std::chrono_literals;
@@ -120,10 +121,10 @@ TEST(WebSocketServer, EchoTextAndBinary) {
   options.path = "/ws";
   WebSocketServer server(loop, InetAddress("127.0.0.1", 0), "WsTestServer", options);
 
-  std::atomic<int> opened{0};
-  server.set_open_handler([&](const WebSocketConnection::Ptr&) {
-    opened.fetch_add(1, std::memory_order_relaxed);
-  });
+  std::promise<void> opened;
+  auto opened_future = opened.get_future();
+  server.set_open_handler(
+      [&](const WebSocketConnection::Ptr&) { opened.set_value(); });
   server.set_message_handler([](const WebSocketConnection::Ptr& connection,
                                 const WebSocketMessage& message) {
     if (message.binary) {
@@ -139,7 +140,7 @@ TEST(WebSocketServer, EchoTextAndBinary) {
       "ws://127.0.0.1:" + std::to_string(server.listen_address().port()) + "/ws";
   client.connect(url);
   EXPECT_TRUE(client.connected());
-  EXPECT_EQ(opened.load(), 1);
+  EXPECT_TRUE(opened_future.wait_for(5s) == std::future_status::ready);
 
   client.send_text("hello websocket");
   auto message = client.receive();
@@ -162,4 +163,27 @@ TEST(WebSocketServer, EchoTextAndBinary) {
   client.close();
   EXPECT_FALSE(client.connected());
   server.stop();
+}
+
+TEST(WebSocketServer, DestroyWithOpenConnection) {
+  EventLoopThread loop_thread({}, "ws-destroy-server");
+  auto* loop = loop_thread.start_loop();
+
+  auto server = std::make_unique<WebSocketServer>(
+      loop, InetAddress("127.0.0.1", 0), "WsDestroyServer");
+  std::promise<void> opened;
+  auto opened_future = opened.get_future();
+  server->set_open_handler(
+      [&](const WebSocketConnection::Ptr&) { opened.set_value(); });
+  EXPECT_TRUE(server->start());
+
+  WebSocketClient client;
+  client.connect("ws://127.0.0.1:" +
+                 std::to_string(server->listen_address().port()) + "/");
+  EXPECT_TRUE(client.connected());
+  EXPECT_TRUE(opened_future.wait_for(5s) == std::future_status::ready);
+
+  // Destroying the server with a live connection must shut it down safely.
+  server.reset();
+  EXPECT_FALSE(client.receive().has_value());
 }

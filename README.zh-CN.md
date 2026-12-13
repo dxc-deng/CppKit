@@ -9,7 +9,7 @@ CppKit 是一个面向 Linux 和 Windows 的小型 C++23 工具库，以单个�
 | --- | --- | --- | --- |
 | ThreadPool | `include/cppkit/ThreadPool.h` | `cppkit` | 支持有界/无界队列、优先级、延迟任务、取消、指标和动态扩缩容的线程池。 |
 | log | `include/cppkit/log` | `cppkit::log` | 结构化、线程安全的日志库，支持格式化字符串、可组合 sink、文件轮转和可选异步输出。 |
-| coro | `include/cppkit/coro` | `cppkit::coro` | 惰性 `Task<T>`、线程池 Runtime、Channel、信号量、Scope 和异步互斥锁。 |
+| coro | `include/cppkit/coro` | `cppkit::coro` | 惰性 `Task<T>`、`Generator<T>`、线程池 Runtime、Channel、信号量、Scope 和异步互斥锁。 |
 | net | `include/cppkit/net` | `cppkit::net` | epoll/select reactor、TCP/UDP/Unix socket、IPv4/IPv6、定时器、指标和协程适配层。 |
 | http | `include/cppkit/http` | `cppkit::http` | HTTP/1.1 解析器、序列化、同步客户端、服务端，以及 WebSocket 服务端/客户端。 |
 
@@ -444,6 +444,27 @@ if (!value) {
   // 超时，fetch() 已被取消
 }
 ```
+
+`Generator<T>` 提供同步的惰性序列，使用 `co_yield` 逐个产生值；生成器体抛出的
+异常会由迭代器重新抛出：
+
+```cpp
+#include <cppkit/coro/Generator.h>
+
+cppkit::coro::Generator<int> range(int count) {
+  for (int i = 0; i < count; ++i) {
+    co_yield i;
+  }
+}
+
+for (int value : range(3)) {
+  // 0, 1, 2
+}
+```
+
+协程帧分配可通过 `cppkit::coro::set_frame_allocator()` 全局定制，`Task` 和
+`Generator` 都会使用它，可接入内存池或 arena；传入空的 `FrameAllocator{}`
+恢复默认分配器。
 
 ## 示例
 

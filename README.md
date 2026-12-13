@@ -9,7 +9,7 @@ library with five grouped components:
 | --- | --- | --- | --- |
 | ThreadPool | `include/cppkit/ThreadPool.h` | `cppkit` | Thread pool with bounded/unbounded queues, priorities, delayed tasks, cancellation, metrics, and dynamic scaling. |
 | log | `include/cppkit/log` | `cppkit::log` | Structured, thread-safe logging with format strings, composable sinks, rotation, and optional async output. |
-| coro | `include/cppkit/coro` | `cppkit::coro` | Lazy `Task<T>`, thread-pool runtime, channels, semaphores, scopes, and async mutexes. |
+| coro | `include/cppkit/coro` | `cppkit::coro` | Lazy `Task<T>`, `Generator<T>`, thread-pool runtime, channels, semaphores, scopes, and async mutexes. |
 | net | `include/cppkit/net` | `cppkit::net` | epoll/select reactor, TCP/UDP/Unix sockets, IPv4/IPv6, timers, metrics, and coroutine adapters. |
 | http | `include/cppkit/http` | `cppkit::http` | HTTP/1.1 parser, serializer, synchronous client, server, and WebSocket server/client. |
 
@@ -455,6 +455,28 @@ if (!value) {
   // deadline expired; fetch() was cancelled
 }
 ```
+
+`Generator<T>` provides a synchronous, lazy sequence with `co_yield`; exceptions
+from the generator body are rethrown by the iterator:
+
+```cpp
+#include <cppkit/coro/Generator.h>
+
+cppkit::coro::Generator<int> range(int count) {
+  for (int i = 0; i < count; ++i) {
+    co_yield i;
+  }
+}
+
+for (int value : range(3)) {
+  // 0, 1, 2
+}
+```
+
+Coroutine frame allocation can be customized globally with
+`cppkit::coro::set_frame_allocator()`. Both `Task` and `Generator` use it, which
+makes it possible to plug in a pool or an arena; pass an empty
+`FrameAllocator{}` to restore the default allocator.
 
 ## Examples
 
