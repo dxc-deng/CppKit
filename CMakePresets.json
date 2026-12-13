@@ -81,6 +81,17 @@
       }
     },
     {
+      "name": "bench",
+      "displayName": "Benchmarks (Release)",
+      "binaryDir": "${sourceDir}/build/bench",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CPPKIT_BUILD_TESTS": "OFF",
+        "CPPKIT_BUILD_EXAMPLES": "OFF",
+        "CPPKIT_BUILD_BENCHMARKS": "ON"
+      }
+    },
+    {
       "name": "windows",
       "displayName": "Windows (Visual Studio, select)",
       "binaryDir": "${sourceDir}/build/windows",
@@ -124,6 +135,10 @@
     {
       "name": "ci",
       "configurePreset": "ci"
+    },
+    {
+      "name": "bench",
+      "configurePreset": "bench"
     },
     {
       "name": "windows",

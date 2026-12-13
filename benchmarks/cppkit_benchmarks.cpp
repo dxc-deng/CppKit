@@ -1,0 +1,301 @@
+#include <cppkit/ThreadPool.h>
+#include <cppkit/coro/Task.h>
+#include <cppkit/coro/ThreadPoolRuntime.h>
+#include <cppkit/http/HttpParser.h>
+#include <cppkit/http/WebSocketFrame.h>
+#include <cppkit/log/CallbackSink.h>
+#include <cppkit/log/Logger.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+// Prevents the compiler from discarding results whose only purpose is to keep
+// the measured work observable.
+void keep(const void* value) noexcept {
+#if defined(_MSC_VER)
+  volatile const void* sink = value;
+  (void)sink;
+#else
+  asm volatile("" : : "g"(value) : "memory");
+#endif
+}
+
+class Suite {
+ public:
+  explicit Suite(std::string filter) : filter_(std::move(filter)) {}
+
+  bool selected(std::string_view name) const {
+    return filter_.empty() || name.find(filter_) != std::string_view::npos;
+  }
+
+  void throughput(std::string_view name, std::uint64_t iterations,
+                  std::uint64_t units_per_iteration,
+                  const std::function<void()>& body) {
+    if (!selected(name)) {
+      return;
+    }
+
+    const std::uint64_t warmup = std::max<std::uint64_t>(1, iterations / 10);
+    for (std::uint64_t i = 0; i < warmup; ++i) {
+      body();
+    }
+
+    const auto start = Clock::now();
+    for (std::uint64_t i = 0; i < iterations; ++i) {
+      body();
+    }
+    const auto elapsed = Clock::now() - start;
+    const double seconds = std::chrono::duration<double>(elapsed).count();
+    const double operations =
+        static_cast<double>(iterations) * static_cast<double>(units_per_iteration);
+
+    std::printf("%-40s %12llu ops  %10.2f ms  %10.2f ns/op  %10.2f Mops/s\n",
+                std::string(name).c_str(),
+                static_cast<unsigned long long>(iterations * units_per_iteration),
+                seconds * 1000.0, seconds * 1e9 / operations,
+                operations / seconds / 1e6);
+    std::fflush(stdout);
+  }
+
+  void latency(std::string_view name, std::size_t samples,
+               const std::function<void()>& body) {
+    if (!selected(name)) {
+      return;
+    }
+
+    const std::size_t warmup = std::max<std::size_t>(1, samples / 10);
+    for (std::size_t i = 0; i < warmup; ++i) {
+      body();
+    }
+
+    std::vector<double> values;
+    values.reserve(samples);
+    for (std::size_t i = 0; i < samples; ++i) {
+      const auto start = Clock::now();
+      body();
+      const auto elapsed = Clock::now() - start;
+      values.push_back(std::chrono::duration<double, std::nano>(elapsed).count());
+    }
+    std::sort(values.begin(), values.end());
+
+    const auto percentile = [&values](double p) {
+      const double index = p * static_cast<double>(values.size() - 1);
+      const auto lower = static_cast<std::size_t>(index);
+      const auto upper = std::min(lower + 1, values.size() - 1);
+      const double fraction = index - static_cast<double>(lower);
+      return values[lower] * (1.0 - fraction) + values[upper] * fraction;
+    };
+
+    std::printf("%-40s %12llu samples  p50=%9.2f ns  p95=%9.2f ns  p99=%9.2f ns\n",
+                std::string(name).c_str(),
+                static_cast<unsigned long long>(samples), percentile(0.50),
+                percentile(0.95), percentile(0.99));
+    std::fflush(stdout);
+  }
+
+ private:
+  std::string filter_;
+};
+
+class NullSink final : public cppkit::log::Sink {
+ public:
+  void log(const cppkit::log::LogRecord&) override {}
+  void flush() override {}
+};
+
+void bench_thread_pool(Suite& suite) {
+  constexpr std::uint64_t kBatches = 12;
+  constexpr std::uint64_t kTasksPerBatch = 20000;
+
+  for (const std::size_t threads : {std::size_t{1}, std::size_t{4}, std::size_t{8}}) {
+    const std::string suffix = "/" + std::to_string(threads);
+    cppkit::ThreadPool pool(threads, 0, "bench");
+    std::atomic<std::uint64_t> counter{0};
+
+    suite.throughput("thread_pool.post_empty" + suffix, kBatches, kTasksPerBatch,
+                     [&] {
+                       for (std::uint64_t i = 0; i < kTasksPerBatch; ++i) {
+                         pool.post([&counter] {
+                           counter.fetch_add(1, std::memory_order_relaxed);
+                         });
+                       }
+                       pool.wait_idle();
+                     });
+    keep(&counter);
+    pool.shutdown();
+  }
+
+  {
+    cppkit::ThreadPool pool(4, 0, "bench-cpu");
+    std::atomic<std::uint64_t> state{0x9E3779B97F4A7C15ULL};
+    constexpr std::uint64_t kCpuTasks = 2000;
+
+    suite.throughput("thread_pool.cpu_task/4", 20, kCpuTasks, [&] {
+      for (std::uint64_t i = 0; i < kCpuTasks; ++i) {
+        pool.post([&state] {
+          std::uint64_t value = state.load(std::memory_order_relaxed);
+          for (int round = 0; round < 512; ++round) {
+            value ^= value >> 30;
+            value *= 0xBF58476D1CE4E5B9ULL;
+            value ^= value >> 27;
+            value *= 0x94D049BB133111EBULL;
+          }
+          state.store(value, std::memory_order_relaxed);
+        });
+      }
+      pool.wait_idle();
+    });
+    keep(&state);
+    pool.shutdown();
+  }
+
+  {
+    cppkit::ThreadPool pool(4, 0, "bench-latency");
+    suite.latency("thread_pool.submit_latency/4", 2000, [&] {
+      auto future = pool.submit([] { return 1; });
+      const int value = future.get();
+      keep(&value);
+    });
+    pool.shutdown();
+  }
+}
+
+void bench_log(Suite& suite) {
+  constexpr std::uint64_t kBatches = 20;
+  constexpr std::uint64_t kRecords = 20000;
+
+  auto null_sink = std::make_shared<NullSink>();
+  cppkit::log::Logger null_logger("bench-null", {null_sink}, cppkit::log::LogLevel::k_info,
+                                  "%v");
+
+  suite.throughput("log.null_sink/1", kBatches, kRecords, [&] {
+    for (std::uint64_t i = 0; i < kRecords; ++i) {
+      null_logger.info("request id={} status={} bytes={}", i, 200, 1234);
+    }
+  });
+
+  auto callback_sink =
+      std::make_shared<cppkit::log::CallbackSink>([](const auto&, std::string_view) {});
+  cppkit::log::Logger formatted_logger("bench-format", {callback_sink},
+                                       cppkit::log::LogLevel::k_info, "%v");
+
+  suite.throughput("log.formatted_sink/1", kBatches, kRecords, [&] {
+    for (std::uint64_t i = 0; i < kRecords; ++i) {
+      formatted_logger.info("request id={} status={} bytes={}", i, 200, 1234);
+    }
+  });
+}
+
+void bench_http_parser(Suite& suite) {
+  const std::string body = R"({"name":"cppkit","n":42})";
+  const std::string request =
+      "POST /api/items?x=1 HTTP/1.1\r\n"
+      "Host: example.com\r\n"
+      "Content-Type: application/json\r\n"
+      "Content-Length: " +
+      std::to_string(body.size()) +
+      "\r\n"
+      "Connection: keep-alive\r\n"
+      "\r\n" +
+      body;
+
+  cppkit::http::HttpParser parser(cppkit::http::HttpParser::Mode::k_request);
+  constexpr std::uint64_t kMessages = 20000;
+
+  suite.throughput("http.parser.post/1", 20, kMessages, [&] {
+    for (std::uint64_t i = 0; i < kMessages; ++i) {
+      const auto state = parser.feed(request);
+      if (state != cppkit::http::ParseState::k_complete) {
+        std::abort();
+      }
+      auto parsed = parser.take_request();
+      keep(&parsed);
+      parser.reset();
+    }
+  });
+}
+
+void bench_websocket(Suite& suite) {
+  const std::string payload(64, 'x');
+  const std::string frame = cppkit::http::websocket_encode_frame(
+      cppkit::http::WebSocketOpcode::k_text, payload, true, true);
+  constexpr std::uint64_t kFrames = 50000;
+
+  suite.throughput("websocket.encode_64/1", 20, kFrames, [&] {
+    for (std::uint64_t i = 0; i < kFrames; ++i) {
+      const std::string encoded = cppkit::http::websocket_encode_frame(
+          cppkit::http::WebSocketOpcode::k_text, payload, true, true);
+      keep(encoded.data());
+    }
+  });
+
+  cppkit::http::WebSocketFrameParser parser(true);
+  suite.throughput("websocket.decode_64/1", 20, kFrames, [&] {
+    for (std::uint64_t i = 0; i < kFrames; ++i) {
+      if (parser.feed(frame) != cppkit::http::WebSocketFrameParser::Result::k_ok ||
+          !parser.has_message()) {
+        std::abort();
+      }
+      auto message = parser.take_message();
+      keep(message.data.data());
+      parser.reset();
+    }
+  });
+}
+
+cppkit::coro::Task<int> one_task() { co_return 1; }
+
+void bench_coro(Suite& suite) {
+  cppkit::coro::ThreadPoolRuntime runtime(4);
+  constexpr std::uint64_t kTasks = 5000;
+
+  suite.throughput("coro.spawn_join/4", 20, kTasks, [&] {
+    std::vector<cppkit::coro::TaskHandle<int>> handles;
+    handles.reserve(kTasks);
+    for (std::uint64_t i = 0; i < kTasks; ++i) {
+      handles.push_back(cppkit::coro::spawn(runtime, one_task()));
+    }
+    int sum = 0;
+    for (auto& handle : handles) {
+      sum += handle.join();
+    }
+    keep(&sum);
+  });
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  std::string filter;
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view argument(argv[i]);
+    if (argument.starts_with("--filter=")) {
+      filter = std::string(argument.substr(9));
+    }
+  }
+
+  Suite suite(filter);
+  std::printf("CppKit benchmarks (C++23)\n");
+  std::printf("%-40s %12s      %10s  %10s  %10s\n", "benchmark", "units", "time",
+              "ns/op", "throughput");
+  bench_thread_pool(suite);
+  bench_log(suite);
+  bench_http_parser(suite);
+  bench_websocket(suite);
+  bench_coro(suite);
+  return 0;
+}

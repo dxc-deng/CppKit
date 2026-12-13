@@ -1,0 +1,13 @@
+CppKit benchmarks (C++23)
+benchmark                                       units            time       ns/op  throughput
+thread_pool.post_empty/1                       240000 ops       53.91 ms      224.63 ns/op        4.45 Mops/s
+thread_pool.post_empty/4                       240000 ops      267.81 ms     1115.88 ns/op        0.90 Mops/s
+thread_pool.post_empty/8                       240000 ops      714.57 ms     2977.38 ns/op        0.34 Mops/s
+thread_pool.cpu_task/4                          40000 ops       38.83 ms      970.80 ns/op        1.03 Mops/s
+thread_pool.submit_latency/4                     2000 samples  p50= 25200.00 ns  p95= 61105.00 ns  p99=113415.00 ns
+log.null_sink/1                                400000 ops       54.14 ms      135.36 ns/op        7.39 Mops/s
+log.formatted_sink/1                           400000 ops       60.75 ms      151.88 ns/op        6.58 Mops/s
+http.parser.post/1                             400000 ops      187.50 ms      468.75 ns/op        2.13 Mops/s
+websocket.encode_64/1                         1000000 ops     2783.95 ms     2783.95 ns/op        0.36 Mops/s
+websocket.decode_64/1                         1000000 ops       81.70 ms       81.70 ns/op       12.24 Mops/s
+coro.spawn_join/4                              100000 ops      842.56 ms     8425.65 ns/op        0.12 Mops/s

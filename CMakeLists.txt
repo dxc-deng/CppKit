@@ -14,6 +14,7 @@ find_package(Threads REQUIRED)
 
 option(CPPKIT_BUILD_TESTS "Build CppKit tests" ${PROJECT_IS_TOP_LEVEL})
 option(CPPKIT_BUILD_EXAMPLES "Build CppKit examples" ${PROJECT_IS_TOP_LEVEL})
+option(CPPKIT_BUILD_BENCHMARKS "Build CppKit benchmarks" OFF)
 set(CPPKIT_SANITIZE "" CACHE STRING "Comma-separated sanitizers, e.g. address,undefined")
 
 # Net poller backend. epoll is the default on Linux; select is the portable
@@ -199,4 +200,8 @@ endif()
 
 if(CPPKIT_BUILD_EXAMPLES)
   add_subdirectory(examples)
+endif()
+
+if(CPPKIT_BUILD_BENCHMARKS)
+  add_subdirectory(benchmarks)
 endif()
