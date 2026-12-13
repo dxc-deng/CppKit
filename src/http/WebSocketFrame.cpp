@@ -7,16 +7,25 @@
 namespace cppkit::http {
 namespace {
 
-std::array<std::uint8_t, 4> random_mask() {
-  std::random_device device;
-  std::mt19937 engine(device());
-  std::uniform_int_distribution<int> distribution(0, 255);
+std::mt19937& mask_engine() {
+  static thread_local std::mt19937 engine = [] {
+    std::random_device device;
+    std::seed_seq seed{device(), device(), device(), device()};
+    return std::mt19937(seed);
+  }();
+  return engine;
+}
 
-  std::array<std::uint8_t, 4> mask{};
-  for (auto& byte : mask) {
-    byte = static_cast<std::uint8_t>(distribution(engine));
-  }
-  return mask;
+std::array<std::uint8_t, 4> random_mask() {
+  // random_device and a fresh mt19937 per frame cost microseconds. Seed one
+  // generator per thread and derive the four mask bytes from one draw.
+  const std::uint32_t value = mask_engine()();
+  return {
+      static_cast<std::uint8_t>(value & 0xFF),
+      static_cast<std::uint8_t>((value >> 8) & 0xFF),
+      static_cast<std::uint8_t>((value >> 16) & 0xFF),
+      static_cast<std::uint8_t>((value >> 24) & 0xFF),
+  };
 }
 
 void append_u16(std::string& output, std::uint16_t value) {

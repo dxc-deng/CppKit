@@ -270,6 +270,7 @@ TEST(ThreadPool, CancelQueuedTask) {
   if (started_future.wait_for(2s) != std::future_status::ready) {
     throw std::runtime_error("timeout waiting for worker to start");
   }
+  EXPECT_EQ(pool.active_tasks(), std::size_t{1});
 
   auto [future, id] = pool.submit_cancellable([] { return 7; });
   EXPECT_TRUE(id != 0);
@@ -287,6 +288,7 @@ TEST(ThreadPool, CancelQueuedTask) {
 
   gate.set_value();
   pool.wait_idle();
+  EXPECT_EQ(pool.active_tasks(), std::size_t{0});
 }
 
 TEST(ThreadPool, CancelRunningTaskReturnsFalse) {
@@ -427,4 +429,61 @@ TEST(ThreadPool, LifoQueuePolicy) {
   EXPECT_EQ(order.size(), std::size_t{2});
   EXPECT_EQ(order[0], 2);
   EXPECT_EQ(order[1], 1);
+}
+
+TEST(ThreadPool, ConcurrentShutdownStopsProducers) {
+  ThreadPool pool(4);
+  std::atomic<bool> stop{false};
+  std::atomic<int> posted{0};
+  std::atomic<int> ran{0};
+
+  std::vector<std::thread> producers;
+  for (int i = 0; i < 4; ++i) {
+    producers.emplace_back([&] {
+      while (!stop.load(std::memory_order_relaxed)) {
+        if (pool.post([&] { ran.fetch_add(1, std::memory_order_relaxed); })) {
+          posted.fetch_add(1, std::memory_order_relaxed);
+        }
+      }
+    });
+  }
+
+  std::this_thread::sleep_for(20ms);
+  pool.shutdown(false);
+  stop.store(true, std::memory_order_relaxed);
+  for (auto& producer : producers) {
+    producer.join();
+  }
+
+  EXPECT_FALSE(pool.running());
+  EXPECT_TRUE(posted.load() >= ran.load());
+}
+
+TEST(ThreadPool, StealsTasksFromBlockedWorker) {
+  ThreadPool pool(2);
+  std::promise<void> gate;
+  auto gate_future = gate.get_future();
+  std::promise<void> started;
+  auto started_future = started.get_future();
+  std::atomic<int> completed{0};
+
+  // Round-robin starts at worker 0; this task blocks that worker.
+  EXPECT_TRUE(pool.post([&] {
+    started.set_value();
+    gate_future.wait();
+  }));
+  if (started_future.wait_for(2s) != std::future_status::ready) {
+    throw std::runtime_error("timeout waiting for blocking task");
+  }
+
+  for (int i = 0; i < 20; ++i) {
+    EXPECT_TRUE(pool.post([&] { completed.fetch_add(1, std::memory_order_relaxed); }));
+  }
+
+  // Worker 1 must steal the other half of the tasks while worker 0 is blocked.
+  wait_until([&] { return completed.load() == 20; }, "work stealing");
+
+  gate.set_value();
+  pool.wait_idle();
+  EXPECT_EQ(completed.load(), 20);
 }

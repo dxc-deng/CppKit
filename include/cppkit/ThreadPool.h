@@ -43,12 +43,15 @@ struct ThreadPoolMetrics {
   std::uint64_t cancelled_tasks = 0;
 };
 
-// Fixed-size thread pool with an optional bounded queue.
+// Work-stealing thread pool with an optional bounded queue.
 //
-// post()/submit() return false/throw ThreadPoolRejected after shutdown starts.
-// When a bounded queue is full, k_block waits for space and k_reject rejects
-// immediately. shutdown(true) drains queued tasks; shutdown(false) discards
-// them. The destructor performs a graceful drain.
+// Each worker owns LIFO normal/low-priority deques and steals from other
+// workers when its own queues are empty. High-priority tasks use a shared
+// queue and are always checked first. post()/submit() return false/throw
+// ThreadPoolRejected after shutdown starts. When a bounded queue is full,
+// k_block waits for space and k_reject rejects immediately. shutdown(true)
+// drains queued tasks; shutdown(false) discards them. The destructor performs
+// a graceful drain.
 class ThreadPool {
  public:
   enum class OverflowPolicy {
@@ -254,6 +257,8 @@ class ThreadPool {
     std::function<void()> on_cancel;
   };
 
+  struct Worker;
+
   using Clock = std::chrono::steady_clock;
 
   struct TimerEntry;
@@ -271,13 +276,31 @@ class ThreadPool {
                Priority priority);
   std::uint64_t post_cancellable(Task task, std::function<void()> on_cancel,
                                  Priority priority);
-  bool pop_locked(Entry* entry);
-  std::size_t queued_count_locked() const;
+
+  bool begin_post();
+  void end_post();
+  bool reserve_slot();
+  void note_dequeued();
+
+  bool push_to_worker(Entry& entry, Priority priority);
+  bool pop_own(Worker* worker, Entry* entry);
+  bool steal(Worker* worker, Entry* entry);
+
+  struct WorkerView {
+    Worker* const* data = nullptr;
+    std::size_t size = 0;
+  };
+
+  WorkerView worker_view() const;
+  void add_workers_locked(std::size_t count);
+  void retarget_workers_locked(std::size_t count);
+  void publish_workers_locked();
+  void clear_queues();
 
   void ensure_timer_thread();
   void timer_loop();
 
-  void worker_loop(std::size_t index);
+  void worker_loop(Worker* worker);
   void set_thread_name(std::size_t index) noexcept;
   void stop_workers(bool drain);
 
@@ -287,17 +310,23 @@ class ThreadPool {
   const std::string name_;
   const ErrorHandler error_handler_;
 
-  mutable std::mutex mutex_;
-  std::condition_variable work_available_;
-  std::condition_variable space_available_;
-  std::condition_variable idle_;
-  std::deque<Entry> high_tasks_;
-  std::deque<Entry> normal_tasks_;
-  std::deque<Entry> low_tasks_;
-  std::size_t active_tasks_ = 0;
-  std::size_t alive_threads_ = 0;
+  std::atomic<std::size_t> queued_total_{0};
+  std::atomic<std::size_t> active_tasks_{0};
+  std::atomic<std::size_t> alive_threads_{0};
   std::atomic<std::size_t> desired_threads_{0};
-  bool stopping_ = false;
+  std::atomic<bool> stopping_{false};
+  std::atomic<bool> discard_{false};
+  std::atomic<std::uint64_t> posters_{0};
+
+  std::mutex idle_mutex_;
+  std::condition_variable idle_cv_;
+  std::atomic<std::size_t> idle_waiters_{0};
+
+  std::mutex workers_mutex_;
+  std::vector<std::unique_ptr<Worker>> workers_;
+  std::atomic<std::shared_ptr<const std::vector<Worker*>>> worker_snapshot_;
+  std::atomic<std::uint64_t> worker_version_{0};
+  std::atomic<std::size_t> next_worker_index_{0};
 
   std::atomic<std::uint64_t> next_task_id_{1};
   std::atomic<std::uint64_t> completed_tasks_{0};
@@ -315,7 +344,6 @@ class ThreadPool {
 
   std::mutex join_mutex_;
   bool joined_ = false;
-  std::vector<std::thread> workers_;
 };
 
 }  // namespace cppkit

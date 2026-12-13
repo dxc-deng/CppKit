@@ -5,6 +5,12 @@
 #include <cppkit/http/WebSocketFrame.h>
 #include <cppkit/log/CallbackSink.h>
 #include <cppkit/log/Logger.h>
+#include <cppkit/net/Buffer.h>
+#include <cppkit/net/EventLoopThread.h>
+#include <cppkit/net/InetAddress.h>
+#include <cppkit/net/TcpClient.h>
+#include <cppkit/net/TcpConnection.h>
+#include <cppkit/net/TcpServer.h>
 
 #include <algorithm>
 #include <atomic>
@@ -12,8 +18,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <condition_variable>
 #include <functional>
+#include <future>
+#include <limits>
 #include <memory>
+#include <mutex>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,6 +32,7 @@
 
 namespace {
 
+using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
 // Prevents the compiler from discarding results whose only purpose is to keep
@@ -54,12 +66,15 @@ class Suite {
       body();
     }
 
-    const auto start = Clock::now();
-    for (std::uint64_t i = 0; i < iterations; ++i) {
-      body();
+    double seconds = std::numeric_limits<double>::max();
+    for (int repetition = 0; repetition < 3; ++repetition) {
+      const auto start = Clock::now();
+      for (std::uint64_t i = 0; i < iterations; ++i) {
+        body();
+      }
+      const auto elapsed = Clock::now() - start;
+      seconds = std::min(seconds, std::chrono::duration<double>(elapsed).count());
     }
-    const auto elapsed = Clock::now() - start;
-    const double seconds = std::chrono::duration<double>(elapsed).count();
     const double operations =
         static_cast<double>(iterations) * static_cast<double>(units_per_iteration);
 
@@ -139,16 +154,43 @@ void bench_thread_pool(Suite& suite) {
     pool.shutdown();
   }
 
-  {
-    cppkit::ThreadPool pool(4, 0, "bench-cpu");
+  for (const std::size_t threads : {std::size_t{1}, std::size_t{4}, std::size_t{8}}) {
+    cppkit::ThreadPool pool(threads, 0, "bench-cpu");
     std::atomic<std::uint64_t> state{0x9E3779B97F4A7C15ULL};
     constexpr std::uint64_t kCpuTasks = 2000;
+    const std::string name = "thread_pool.cpu_task/" + std::to_string(threads);
 
-    suite.throughput("thread_pool.cpu_task/4", 20, kCpuTasks, [&] {
+    suite.throughput(name, 20, kCpuTasks, [&] {
       for (std::uint64_t i = 0; i < kCpuTasks; ++i) {
         pool.post([&state] {
           std::uint64_t value = state.load(std::memory_order_relaxed);
           for (int round = 0; round < 512; ++round) {
+            value ^= value >> 30;
+            value *= 0xBF58476D1CE4E5B9ULL;
+            value ^= value >> 27;
+            value *= 0x94D049BB133111EBULL;
+          }
+          state.store(value, std::memory_order_relaxed);
+        });
+      }
+      pool.wait_idle();
+    });
+    keep(&state);
+    pool.shutdown();
+  }
+
+  {
+    cppkit::ThreadPool pool(4, 0, "bench-mixed");
+    std::atomic<std::uint64_t> state{0x243F6A8885A308D3ULL};
+    constexpr std::uint64_t kMixedTasks = 4000;
+
+    suite.throughput("thread_pool.mixed/4", 20, kMixedTasks, [&] {
+      for (std::uint64_t i = 0; i < kMixedTasks; ++i) {
+        // Every 16th task is long, so workers must steal to stay balanced.
+        const int rounds = (i % 16 == 0) ? 4096 : 64;
+        pool.post([&state, rounds] {
+          std::uint64_t value = state.load(std::memory_order_relaxed);
+          for (int round = 0; round < rounds; ++round) {
             value ^= value >> 30;
             value *= 0xBF58476D1CE4E5B9ULL;
             value ^= value >> 27;
@@ -257,6 +299,96 @@ void bench_websocket(Suite& suite) {
   });
 }
 
+void bench_network(Suite& suite) {
+  using namespace cppkit::net;
+
+  EventLoopThread server_thread({}, "bench-echo-server");
+  EventLoop* server_loop = server_thread.start_loop();
+  TcpServer server(server_loop, InetAddress("127.0.0.1", 0), "BenchEchoServer");
+  server.set_message_callback(
+      [](const TcpConnectionPtr& connection, Buffer* buffer, ReceiveTime) {
+        connection->send(buffer);
+      });
+  if (!server.start()) {
+    throw std::runtime_error("failed to start echo benchmark server");
+  }
+
+  EventLoopThread client_thread({}, "bench-echo-client");
+  EventLoop* client_loop = client_thread.start_loop();
+  TcpClient client(client_loop, server.listen_address(), "BenchEchoClient");
+  std::promise<void> connected;
+  auto connected_future = connected.get_future();
+  client.set_connection_callback([&](const TcpConnectionPtr& connection) {
+    if (connection->connected()) {
+      try {
+        connected.set_value();
+      } catch (...) {
+      }
+    }
+  });
+
+  const std::string payload(64, 'x');
+  std::mutex mutex;
+  std::condition_variable received_cv;
+  std::uint64_t received_bytes = 0;
+
+  client.set_message_callback(
+      [&](const TcpConnectionPtr&, Buffer* buffer, ReceiveTime) {
+        {
+          std::lock_guard<std::mutex> lock(mutex);
+          received_bytes += buffer->readable_bytes();
+          buffer->retrieve_all();
+        }
+        received_cv.notify_all();
+      });
+
+  client.connect();
+  if (connected_future.wait_for(5s) != std::future_status::ready) {
+    throw std::runtime_error("timeout connecting echo benchmark client");
+  }
+  connected_future.get();
+
+  auto connection = client.connection();
+  if (!connection) {
+    throw std::runtime_error("echo benchmark client has no connection");
+  }
+
+  suite.latency("net.tcp_echo_64/1", 2000, [&] {
+    std::uint64_t target = 0;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      target = received_bytes + payload.size();
+    }
+    connection->send(payload);
+
+    std::unique_lock<std::mutex> lock(mutex);
+    if (!received_cv.wait_for(lock, 5s, [&] { return received_bytes >= target; })) {
+      throw std::runtime_error("timeout waiting for TCP echo");
+    }
+  });
+
+  constexpr std::uint64_t kBatch = 64;
+  suite.throughput("net.tcp_echo_batch_64/1", 200, kBatch, [&] {
+    std::uint64_t target = 0;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      target = received_bytes + kBatch * payload.size();
+    }
+    for (std::uint64_t i = 0; i < kBatch; ++i) {
+      connection->send(payload);
+    }
+
+    std::unique_lock<std::mutex> lock(mutex);
+    if (!received_cv.wait_for(lock, 5s, [&] { return received_bytes >= target; })) {
+      throw std::runtime_error("timeout waiting for TCP echo batch");
+    }
+  });
+
+  client.disconnect();
+  server.stop();
+  // Let the client/server destruct before their EventLoopThread objects stop.
+}
+
 cppkit::coro::Task<int> one_task() { co_return 1; }
 
 void bench_coro(Suite& suite) {
@@ -296,6 +428,7 @@ int main(int argc, char** argv) {
   bench_log(suite);
   bench_http_parser(suite);
   bench_websocket(suite);
+  bench_network(suite);
   bench_coro(suite);
   return 0;
 }
