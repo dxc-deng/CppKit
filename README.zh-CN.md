@@ -11,7 +11,7 @@ CppKit 是一个面向 Linux 和 Windows 的小型 C++23 工具库，以单个�
 | log | `include/cppkit/log` | `cppkit::log` | 结构化、线程安全的日志库，支持格式化字符串、可组合 sink、文件轮转和可选异步输出。 |
 | coro | `include/cppkit/coro` | `cppkit::coro` | 惰性 `Task<T>`、线程池 Runtime、Channel、信号量、Scope 和异步互斥锁。 |
 | net | `include/cppkit/net` | `cppkit::net` | epoll/select reactor、TCP/UDP/Unix socket、IPv4/IPv6、定时器、指标和协程适配层。 |
-| http | `include/cppkit/http` | `cppkit::http` | HTTP/1.1 解析器、序列化、同步客户端，以及支持路由和 keep-alive 的服务端。 |
+| http | `include/cppkit/http` | `cppkit::http` | HTTP/1.1 解析器、序列化、同步客户端、服务端，以及 WebSocket 服务端/客户端。 |
 
 所有组件都编译进同一个 CMake target：`CppKit::cppkit`。内部依赖层次如下：
 
@@ -290,6 +290,36 @@ int main() {
 示例见 [examples/http/http_server.cpp](examples/http/http_server.cpp) 和
 [examples/http/http_client.cpp](examples/http/http_client.cpp)。
 
+### WebSocket
+
+基于 HTTP upgrade 实现 RFC 6455 WebSocket：
+
+```cpp
+cppkit::http::WebSocketServer::Options options;
+options.path = "/ws";
+cppkit::http::WebSocketServer server(&loop, address, "WsServer", options);
+
+server.set_message_handler(
+    [](const cppkit::http::WebSocketConnection::Ptr& connection,
+       const cppkit::http::WebSocketMessage& message) {
+      connection->send_text(message.data);
+    });
+
+server.start();
+
+// 客户端：
+cppkit::http::WebSocketClient client;
+client.connect("ws://127.0.0.1:8090/ws");
+client.send_text("hello");
+auto message = client.receive();
+```
+
+支持：masking、分片、ping/pong、close 握手、text/binary、路径校验和消息大小
+限制。暂不支持 permessage-deflate、子协议协商和 `wss://`（TLS）。
+
+示例见 [examples/http/ws_echo_server.cpp](examples/http/ws_echo_server.cpp) 和
+[examples/http/ws_client.cpp](examples/http/ws_client.cpp)。
+
 ### 自动重连
 
 `TcpClient` 可以在已建立连接断开后自动重连：
@@ -414,6 +444,7 @@ if (!value) {
 | `examples/net/timer.cpp` | EventLoop 定时器 |
 | `examples/coro/coro_echo_server.cpp`、`coro_echo_client.cpp` | 协程 echo |
 | `examples/http/http_server.cpp`、`http_client.cpp` | HTTP 服务端/客户端 |
+| `examples/http/ws_echo_server.cpp`、`ws_client.cpp` | WebSocket echo |
 
 ## 版本
 

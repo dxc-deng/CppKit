@@ -11,7 +11,7 @@ library with five grouped components:
 | log | `include/cppkit/log` | `cppkit::log` | Structured, thread-safe logging with format strings, composable sinks, rotation, and optional async output. |
 | coro | `include/cppkit/coro` | `cppkit::coro` | Lazy `Task<T>`, thread-pool runtime, channels, semaphores, scopes, and async mutexes. |
 | net | `include/cppkit/net` | `cppkit::net` | epoll/select reactor, TCP/UDP/Unix sockets, IPv4/IPv6, timers, metrics, and coroutine adapters. |
-| http | `include/cppkit/http` | `cppkit::http` | HTTP/1.1 parser, serializer, synchronous client, and server with routing and keep-alive. |
+| http | `include/cppkit/http` | `cppkit::http` | HTTP/1.1 parser, serializer, synchronous client, server, and WebSocket server/client. |
 
 All components are compiled into the single CMake target `CppKit::cppkit`.
 Their internal layering is:
@@ -294,6 +294,37 @@ int main() {
 See [examples/http/http_server.cpp](examples/http/http_server.cpp) and
 [examples/http/http_client.cpp](examples/http/http_client.cpp).
 
+### WebSocket
+
+RFC 6455 WebSocket is implemented on top of HTTP upgrade:
+
+```cpp
+cppkit::http::WebSocketServer::Options options;
+options.path = "/ws";
+cppkit::http::WebSocketServer server(&loop, address, "WsServer", options);
+
+server.set_message_handler(
+    [](const cppkit::http::WebSocketConnection::Ptr& connection,
+       const cppkit::http::WebSocketMessage& message) {
+      connection->send_text(message.data);
+    });
+
+server.start();
+
+// Client:
+cppkit::http::WebSocketClient client;
+client.connect("ws://127.0.0.1:8090/ws");
+client.send_text("hello");
+auto message = client.receive();
+```
+
+Supported: masking, fragmentation, ping/pong, close handshake, text/binary
+frames, path validation, and message size limits. Not included:
+permessage-deflate, subprotocol negotiation, and `wss://` (TLS).
+
+See [examples/http/ws_echo_server.cpp](examples/http/ws_echo_server.cpp) and
+[examples/http/ws_client.cpp](examples/http/ws_client.cpp).
+
 ### Reconnect
 
 `TcpClient` can reconnect after an established connection is closed:
@@ -424,6 +455,7 @@ if (!value) {
 | `examples/net/timer.cpp` | event-loop timers |
 | `examples/coro/coro_echo_server.cpp`, `coro_echo_client.cpp` | coroutine echo |
 | `examples/http/http_server.cpp`, `http_client.cpp` | HTTP server/client |
+| `examples/http/ws_echo_server.cpp`, `ws_client.cpp` | WebSocket echo |
 
 ## Version
 

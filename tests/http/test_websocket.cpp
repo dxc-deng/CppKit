@@ -1,0 +1,119 @@
+#include "TestHarness.h"
+
+#include <cppkit/http/WebSocket.h>
+#include <cppkit/http/WebSocketClient.h>
+#include <cppkit/http/WebSocketFrame.h>
+#include <cppkit/http/WebSocketServer.h>
+#include <cppkit/net/EventLoopThread.h>
+#include <cppkit/net/InetAddress.h>
+
+#include <atomic>
+#include <chrono>
+#include <string>
+
+using namespace std::chrono_literals;
+using namespace cppkit::http;
+using cppkit::net::EventLoopThread;
+using cppkit::net::InetAddress;
+
+TEST(WebSocket, AcceptKeyMatchesRfcVector) {
+  EXPECT_EQ(websocket_accept_key("dGhlIHNhbXBsZSBub25jZQ=="),
+            std::string("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));
+}
+
+TEST(WebSocket, MaskedFrameRoundTrip) {
+  WebSocketFrameParser parser(true);
+  const std::string frame =
+      websocket_encode_frame(WebSocketOpcode::k_text, "hello", true, true);
+
+  EXPECT_TRUE(parser.feed(frame) == WebSocketFrameParser::Result::k_ok);
+  EXPECT_TRUE(parser.has_message());
+  WebSocketMessage message = parser.take_message();
+  EXPECT_FALSE(message.binary);
+  EXPECT_EQ(message.data, std::string("hello"));
+}
+
+TEST(WebSocket, FragmentedMessage) {
+  WebSocketFrameParser parser(true);
+  const std::string first =
+      websocket_encode_frame(WebSocketOpcode::k_text, "hel", false, true);
+  const std::string second =
+      websocket_encode_frame(WebSocketOpcode::k_continuation, "lo", true, true);
+
+  EXPECT_TRUE(parser.feed(first) == WebSocketFrameParser::Result::k_ok);
+  EXPECT_FALSE(parser.has_message());
+  EXPECT_TRUE(parser.feed(second) == WebSocketFrameParser::Result::k_ok);
+  EXPECT_TRUE(parser.has_message());
+  EXPECT_EQ(parser.take_message().data, std::string("hello"));
+}
+
+TEST(WebSocket, ControlFrames) {
+  WebSocketFrameParser parser(true);
+  const std::string ping =
+      websocket_encode_frame(WebSocketOpcode::k_ping, "ping", true, true);
+
+  EXPECT_TRUE(parser.feed(ping) == WebSocketFrameParser::Result::k_ok);
+  EXPECT_TRUE(parser.has_control());
+  WebSocketControl control = parser.take_control();
+  EXPECT_TRUE(control.opcode == WebSocketOpcode::k_ping);
+  EXPECT_EQ(control.payload, std::string("ping"));
+}
+
+TEST(WebSocket, RejectsUnmaskedClientFrame) {
+  WebSocketFrameParser parser(true);
+  const std::string frame =
+      websocket_encode_frame(WebSocketOpcode::k_text, "hello", true, false);
+  EXPECT_TRUE(parser.feed(frame) == WebSocketFrameParser::Result::k_error);
+}
+
+TEST(WebSocketServer, EchoTextAndBinary) {
+  EventLoopThread loop_thread({}, "ws-test-server");
+  auto* loop = loop_thread.start_loop();
+
+  WebSocketServer::Options options;
+  options.path = "/ws";
+  WebSocketServer server(loop, InetAddress("127.0.0.1", 0), "WsTestServer", options);
+
+  std::atomic<int> opened{0};
+  server.set_open_handler([&](const WebSocketConnection::Ptr&) {
+    opened.fetch_add(1, std::memory_order_relaxed);
+  });
+  server.set_message_handler([](const WebSocketConnection::Ptr& connection,
+                                const WebSocketMessage& message) {
+    if (message.binary) {
+      connection->send_binary(message.data);
+    } else {
+      connection->send_text(message.data);
+    }
+  });
+  EXPECT_TRUE(server.start());
+
+  WebSocketClient client;
+  const std::string url =
+      "ws://127.0.0.1:" + std::to_string(server.listen_address().port()) + "/ws";
+  client.connect(url);
+  EXPECT_TRUE(client.connected());
+  EXPECT_EQ(opened.load(), 1);
+
+  client.send_text("hello websocket");
+  auto message = client.receive();
+  EXPECT_TRUE(message.has_value());
+  EXPECT_FALSE(message->binary);
+  EXPECT_EQ(message->data, std::string("hello websocket"));
+
+  client.send_binary(std::string("\x00\x01\x02", 3));
+  message = client.receive();
+  EXPECT_TRUE(message.has_value());
+  EXPECT_TRUE(message->binary);
+  EXPECT_EQ(message->data, std::string("\x00\x01\x02", 3));
+
+  client.ping("ping");
+  client.send_text("after ping");
+  message = client.receive();
+  EXPECT_TRUE(message.has_value());
+  EXPECT_EQ(message->data, std::string("after ping"));
+
+  client.close();
+  EXPECT_FALSE(client.connected());
+  server.stop();
+}

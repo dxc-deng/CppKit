@@ -37,3 +37,11 @@ cppkit_add_example(http_server_example
 cppkit_add_example(http_client_example
   SOURCES http/http_client.cpp
   LIBS CppKit::cppkit)
+
+cppkit_add_example(ws_echo_server_example
+  SOURCES http/ws_echo_server.cpp
+  LIBS CppKit::cppkit)
+
+cppkit_add_example(ws_client_example
+  SOURCES http/ws_client.cpp
+  LIBS CppKit::cppkit)

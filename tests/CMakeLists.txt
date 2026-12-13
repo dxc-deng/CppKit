@@ -43,4 +43,5 @@ cppkit_add_test(cppkit_http_tests
     http/test_http_parser.cpp
     http/test_http_serializer.cpp
     http/test_http_server.cpp
+    http/test_websocket.cpp
   LIBS CppKit::cppkit)

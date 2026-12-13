@@ -380,6 +380,12 @@ HttpResponse HttpParser::take_response() {
   return result;
 }
 
+std::string HttpParser::take_buffered_data() {
+  std::string data = std::move(buffer_);
+  buffer_.clear();
+  return data;
+}
+
 void HttpParser::reset() {
   state_ = ParseState::k_need_more;
   error_.clear();

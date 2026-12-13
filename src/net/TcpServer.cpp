@@ -122,8 +122,10 @@ void TcpServer::stop() {
           {
             std::lock_guard<std::mutex> lock(wait_mutex);
             --remaining;
+            // Notify while holding the lock: the waiter may destroy this
+            // condition variable as soon as the predicate becomes true.
+            wait_cv.notify_all();
           }
-          wait_cv.notify_all();
         };
 
         EventLoop* io_loop = connection->get_loop();

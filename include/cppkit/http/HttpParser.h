@@ -44,6 +44,10 @@ class HttpParser {
   HttpRequest take_request();
   HttpResponse take_response();
 
+  // Moves bytes left after the completed message (e.g. upgraded WebSocket
+  // frames or pipelined data).
+  std::string take_buffered_data();
+
   // For response parsing of HEAD requests: parse headers but no body.
   void set_expect_no_body(bool value) noexcept { expect_no_body_ = value; }
 

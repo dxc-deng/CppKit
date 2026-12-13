@@ -93,6 +93,10 @@ set(CPPKIT_SOURCES
   src/http/HttpSerializer.cpp
   src/http/HttpServer.cpp
   src/http/HttpTypes.cpp
+  src/http/WebSocketClient.cpp
+  src/http/WebSocketFrame.cpp
+  src/http/WebSocketHandshake.cpp
+  src/http/WebSocketServer.cpp
 
   src/net/Acceptor.cpp
   src/net/Buffer.cpp
