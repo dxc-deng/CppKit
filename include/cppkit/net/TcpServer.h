@@ -72,12 +72,9 @@ class TcpServer {
   // Must be called before start().
   void set_thread_num(int num_threads);
 
-  // Starts accepting connections. Returns false when the server was already
-  // started, stopped, or is stopping.
-  bool start();
-
-  // Non-throwing start with a specific failure reason.
-  Status try_start();
+  // Starts accepting connections. Reports already-started, stopped, or
+  // stopping states as errors.
+  Status start();
 
   // Stops accepting connections, closes all live connections on their own I/O
   // loops, stops the I/O thread pool, and blocks until shutdown is complete.

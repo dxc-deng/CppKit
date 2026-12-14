@@ -148,7 +148,8 @@ void Connector::retry(int error) {
                         server_address_.to_ip_port(), retries_,
                         sockets::error_message(error));
     if (error_callback_) {
-      error_callback_(error);
+      error_callback_(Error(sockets::make_error_code(error),
+                            "connect to " + server_address_.to_ip_port()));
     }
     return;
   }

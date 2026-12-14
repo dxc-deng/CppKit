@@ -52,19 +52,15 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
     return bytes_written_.load(std::memory_order_relaxed);
   }
 
-  void send(std::string_view message);
-  void send(const void* data, size_t len);
-
-  // Non-throwing send. For a call from another thread, success only means the
-  // data was queued on the connection loop; later I/O failures are reported
-  // through set_error_callback().
-  Status try_send(std::string_view message);
-  Status try_send(const void* data, size_t len);
+  // For a call from another thread, success only means the data was queued on
+  // the connection loop; later I/O failures are reported through
+  // set_error_callback().
+  Status send(std::string_view message);
+  Status send(const void* data, size_t len);
 
   // Sends all readable bytes and drains the buffer. Must be called in the
   // connection loop thread (the buffer is not synchronized).
-  void send(Buffer* buffer);
-  Status try_send(Buffer* buffer);
+  Status send(Buffer* buffer);
 
   // Half close: sends FIN after all pending output has been written.
   void shutdown();

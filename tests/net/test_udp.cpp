@@ -14,17 +14,19 @@ using cppkit::net::UdpSocket;
 
 namespace {
 
-io_size receive_with_retry(UdpSocket& socket, void* data, std::size_t len,
-                           InetAddress* peer) {
-  io_size result = -1;
+cppkit::Result<io_size> receive_with_retry(UdpSocket& socket, void* data,
+                                           std::size_t len, InetAddress* peer) {
   for (int i = 0; i < 2000; ++i) {
-    result = socket.receive_from(data, len, peer);
-    if (result >= 0) {
-      break;
+    auto result = socket.receive_from(data, len, peer);
+    if (!result) {
+      return std::unexpected(result.error());
+    }
+    if (result->has_value()) {
+      return **result;
     }
     std::this_thread::sleep_for(1ms);
   }
-  return result;
+  return cppkit::fail(cppkit::errc::k_timeout, "UDP receive timed out");
 }
 
 }  // namespace
@@ -39,11 +41,15 @@ TEST(UdpSocket, LoopbackRoundTrip) {
 
   const InetAddress destination = receiver.local_address();
   const std::string message = "hello udp";
-  EXPECT_EQ(sender.send_to(message, destination), static_cast<io_size>(message.size()));
+  auto sent = sender.send_to(message, destination);
+  EXPECT_TRUE(sent.has_value());
+  EXPECT_EQ(*sent, static_cast<io_size>(message.size()));
 
   char buffer[128] = {};
   InetAddress peer;
-  const io_size received = receive_with_retry(receiver, buffer, sizeof(buffer), &peer);
+  auto received_result = receive_with_retry(receiver, buffer, sizeof(buffer), &peer);
+  EXPECT_TRUE(received_result.has_value());
+  const io_size received = received_result.value_or(0);
   EXPECT_EQ(received, static_cast<io_size>(message.size()));
   EXPECT_EQ(std::string(buffer, static_cast<std::size_t>(received)), message);
   EXPECT_EQ(peer.ip(), std::string("127.0.0.1"));
@@ -58,12 +64,15 @@ TEST(UdpSocket, IPv6LoopbackRoundTrip) {
   sender.bind(InetAddress("::1", 0));
 
   const std::string message = "hello udp6";
-  EXPECT_EQ(sender.send_to(message, receiver.local_address()),
-            static_cast<io_size>(message.size()));
+  auto sent = sender.send_to(message, receiver.local_address());
+  EXPECT_TRUE(sent.has_value());
+  EXPECT_EQ(*sent, static_cast<io_size>(message.size()));
 
   char buffer[128] = {};
   InetAddress peer;
-  const io_size received = receive_with_retry(receiver, buffer, sizeof(buffer), &peer);
+  auto received_result = receive_with_retry(receiver, buffer, sizeof(buffer), &peer);
+  EXPECT_TRUE(received_result.has_value());
+  const io_size received = received_result.value_or(0);
   EXPECT_EQ(received, static_cast<io_size>(message.size()));
   EXPECT_EQ(std::string(buffer, static_cast<std::size_t>(received)), message);
   EXPECT_EQ(peer.family(), AF_INET6);

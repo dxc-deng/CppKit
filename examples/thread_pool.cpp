@@ -14,7 +14,11 @@ int main() {
   cppkit::ThreadPool pool(options);
 
   auto future = pool.submit([](int value) { return value * 2; }, 21);
-  std::cout << "submit result: " << future.get() << '\n';
+  if (!future) {
+    std::cerr << "submit failed: " << future.error().message() << '\n';
+    return 1;
+  }
+  std::cout << "submit result: " << future->get() << '\n';
 
   for (int i = 0; i < 5; ++i) {
     pool.post([i] { std::cout << "posted task " << i << '\n'; });

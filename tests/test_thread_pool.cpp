@@ -54,14 +54,16 @@ TEST(ThreadPool, SubmitReturnsValueAndException) {
   ThreadPool pool(2);
 
   auto value = pool.submit([](int a, int b) { return a + b; }, 20, 22);
-  EXPECT_EQ(value.get(), 42);
+  EXPECT_TRUE(value.has_value());
+  EXPECT_EQ(value->get(), 42);
 
   auto failing = pool.submit([]() -> int {
     throw std::runtime_error("submit boom");
   });
+  EXPECT_TRUE(failing.has_value());
   bool threw = false;
   try {
-    (void)failing.get();
+    (void)failing->get();
   } catch (const std::runtime_error&) {
     threw = true;
   }
@@ -123,7 +125,7 @@ TEST(ThreadPool, BoundedQueueBlocksWhenFull) {
   EXPECT_TRUE(pool.post([] {}));
 
   std::atomic<bool> posted{false};
-  std::thread producer([&] { posted.store(pool.post([] {})); });
+  std::thread producer([&] { posted.store(pool.post([] {}).has_value()); });
   std::this_thread::sleep_for(50ms);
   EXPECT_FALSE(posted.load());
 
@@ -184,15 +186,15 @@ TEST(ThreadPool, TryOperationsReportStructuredErrors) {
   ThreadPool pool(1);
   pool.shutdown();
 
-  auto post = pool.try_post([] {});
-  EXPECT_FALSE(post.has_value());
-  EXPECT_EQ(post.error().code(), make_error_code(errc::k_shutdown));
+  auto post_result = pool.post([] {});
+  EXPECT_FALSE(post_result.has_value());
+  EXPECT_EQ(post_result.error().code(), make_error_code(errc::k_shutdown));
 
-  auto submit = pool.try_submit([] { return 1; });
-  EXPECT_FALSE(submit.has_value());
-  EXPECT_EQ(submit.error().code(), make_error_code(errc::k_rejected));
+  auto submit_result = pool.submit([] { return 1; });
+  EXPECT_FALSE(submit_result.has_value());
+  EXPECT_EQ(submit_result.error().code(), make_error_code(errc::k_shutdown));
 
-  auto timer = pool.try_schedule_after(1ms, [] {});
+  auto timer = pool.schedule_after(1ms, [] {});
   EXPECT_FALSE(timer.has_value());
   EXPECT_EQ(timer.error().code(), make_error_code(errc::k_shutdown));
 }
@@ -218,7 +220,7 @@ TEST(ThreadPool, TryPostReportsOverflow) {
   }
 
   EXPECT_TRUE(pool.post([] {}));
-  auto overflow = pool.try_post([] {});
+  auto overflow = pool.post([] {});
   EXPECT_FALSE(overflow.has_value());
   EXPECT_EQ(overflow.error().code(), make_error_code(errc::k_overflow));
 
@@ -231,13 +233,9 @@ TEST(ThreadPool, RejectsAfterShutdown) {
   pool.shutdown();
 
   EXPECT_FALSE(pool.post([] {}));
-  bool threw = false;
-  try {
-    (void)pool.submit([] { return 1; });
-  } catch (const ThreadPoolRejected&) {
-    threw = true;
-  }
-  EXPECT_TRUE(threw);
+  auto submit = pool.submit([] { return 1; });
+  EXPECT_FALSE(submit.has_value());
+  EXPECT_EQ(submit.error().code(), make_error_code(errc::k_shutdown));
   EXPECT_FALSE(pool.running());
 }
 
@@ -247,7 +245,9 @@ TEST(ThreadPool, ConcurrentSubmitStress) {
   futures.reserve(500);
 
   for (int i = 0; i < 500; ++i) {
-    futures.push_back(pool.submit([i] { return i; }));
+    auto future = pool.submit([i] { return i; });
+    EXPECT_TRUE(future.has_value());
+    futures.push_back(std::move(*future));
   }
 
   long long sum = 0;
@@ -318,7 +318,10 @@ TEST(ThreadPool, CancelQueuedTask) {
   }
   EXPECT_EQ(pool.active_tasks(), std::size_t{1});
 
-  auto [future, id] = pool.submit_cancellable([] { return 7; });
+  auto cancellable = pool.submit_cancellable([] { return 7; });
+  EXPECT_TRUE(cancellable.has_value());
+  auto future = std::move(cancellable->first);
+  const std::uint64_t id = cancellable->second;
   EXPECT_TRUE(id != 0);
   EXPECT_EQ(pool.pending_tasks(), std::size_t{1});
   EXPECT_TRUE(pool.cancel(id));
@@ -344,11 +347,14 @@ TEST(ThreadPool, CancelRunningTaskReturnsFalse) {
   std::promise<void> started;
   auto started_future = started.get_future();
 
-  auto [future, id] = pool.submit_cancellable([&] {
+  auto cancellable = pool.submit_cancellable([&] {
     started.set_value();
     gate_future.wait();
     return 9;
   });
+  EXPECT_TRUE(cancellable.has_value());
+  auto future = std::move(cancellable->first);
+  const std::uint64_t id = cancellable->second;
   if (started_future.wait_for(2s) != std::future_status::ready) {
     throw std::runtime_error("timeout waiting for worker to start");
   }
@@ -391,8 +397,8 @@ TEST(ThreadPool, ScheduleAfterRunsTask) {
   std::promise<void> done;
   auto future = done.get_future();
 
-  const std::uint64_t id = pool.schedule_after(20ms, [&] { done.set_value(); });
-  EXPECT_TRUE(id != 0);
+  auto id = pool.schedule_after(20ms, [&] { done.set_value(); });
+  EXPECT_TRUE(id.has_value());
   if (future.wait_for(2s) != std::future_status::ready) {
     throw std::runtime_error("timeout waiting for scheduled task");
   }
@@ -403,9 +409,9 @@ TEST(ThreadPool, CancelScheduledTask) {
   ThreadPool pool(1);
   std::atomic<bool> ran{false};
 
-  const std::uint64_t id = pool.schedule_after(100ms, [&] { ran.store(true); });
-  EXPECT_TRUE(id != 0);
-  EXPECT_TRUE(pool.cancel_timer(id));
+  auto id = pool.schedule_after(100ms, [&] { ran.store(true); });
+  EXPECT_TRUE(id.has_value());
+  EXPECT_TRUE(pool.cancel_timer(*id));
 
   std::this_thread::sleep_for(150ms);
   EXPECT_FALSE(ran.load());
@@ -414,7 +420,8 @@ TEST(ThreadPool, CancelScheduledTask) {
 TEST(ThreadPool, SubmitAfterReturnsValue) {
   ThreadPool pool(2);
   auto future = pool.submit_after(10ms, [] { return 21; });
-  EXPECT_EQ(future.get(), 21);
+  EXPECT_TRUE(future.has_value());
+  EXPECT_EQ(future->get(), 21);
 }
 
 TEST(ThreadPool, PriorityOrdering) {

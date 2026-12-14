@@ -94,7 +94,7 @@ void send_until_buffered(const TcpConnectionPtr& connection, size_t target) {
 TEST(NetTimeouts, IdleTimeoutClosesConnection) {
   EventLoop base_loop;
   EventLoopThread server_thread({}, "idle-timeout-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   TcpServer::Options options;
   options.idle_timeout = 100ms;
@@ -124,7 +124,7 @@ TEST(NetTimeouts, IdleTimeoutClosesConnection) {
 TEST(NetTimeouts, ReadTimeoutClosesIncompleteRequest) {
   EventLoop base_loop;
   EventLoopThread server_thread({}, "read-timeout-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   TcpServer::Options options;
   options.read_timeout = 100ms;
@@ -161,7 +161,7 @@ TEST(NetTimeouts, ReadTimeoutClosesIncompleteRequest) {
 
 TEST(NetTimeouts, OutputBufferLimitClosesSlowClient) {
   EventLoopThread server_thread({}, "buffer-limit-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   TcpServer::Options options;
   options.max_output_buffer_size = 1024;
@@ -189,7 +189,7 @@ TEST(NetTimeouts, OutputBufferLimitClosesSlowClient) {
 
 TEST(NetTimeouts, WriteTimeoutClosesSlowClient) {
   EventLoopThread server_thread({}, "write-timeout-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   TcpServer::Options options;
   options.write_timeout = 100ms;
@@ -217,7 +217,7 @@ TEST(NetTimeouts, WriteTimeoutClosesSlowClient) {
 
 TEST(NetBackpressure, LowWaterMarkCallbackFires) {
   EventLoopThread server_thread({}, "low-water-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   TcpServer::Options options;
   options.send_buffer_size = 4096;

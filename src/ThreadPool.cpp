@@ -82,29 +82,27 @@ ThreadPool::ThreadPool(std::size_t thread_count, std::size_t queue_capacity, std
 
 ThreadPool::~ThreadPool() { shutdown(true); }
 
-bool ThreadPool::post(Task task) { return post(std::move(task), Priority::k_normal); }
+Status ThreadPool::post(Task task) { return post(std::move(task), Priority::k_normal); }
 
-bool ThreadPool::post(Task task, Priority priority) {
-  return static_cast<bool>(enqueue(std::move(task), 0, {}, priority));
-}
-
-Status ThreadPool::try_post(Task task, Priority priority) {
+Status ThreadPool::post(Task task, Priority priority) {
   return enqueue(std::move(task), 0, {}, priority);
 }
 
-std::uint64_t ThreadPool::post_cancellable(Task task) {
+Result<std::uint64_t> ThreadPool::post_cancellable(Task task) {
   return post_cancellable(std::move(task), Priority::k_normal);
 }
 
-std::uint64_t ThreadPool::post_cancellable(Task task, Priority priority) {
+Result<std::uint64_t> ThreadPool::post_cancellable(Task task, Priority priority) {
   return post_cancellable(std::move(task), {}, priority);
 }
 
-std::uint64_t ThreadPool::post_cancellable(Task task, std::function<void()> on_cancel,
-                                           Priority priority) {
+Result<std::uint64_t> ThreadPool::post_cancellable(Task task,
+                                                   std::function<void()> on_cancel,
+                                                   Priority priority) {
   const std::uint64_t id = next_task_id_.fetch_add(1, std::memory_order_relaxed);
-  if (!enqueue(std::move(task), id, std::move(on_cancel), priority)) {
-    return 0;
+  const Status status = enqueue(std::move(task), id, std::move(on_cancel), priority);
+  if (!status) {
+    return std::unexpected(status.error());
   }
   return id;
 }
@@ -342,7 +340,8 @@ bool ThreadPool::cancel(std::uint64_t id) {
   return true;
 }
 
-std::uint64_t ThreadPool::schedule_after(std::chrono::milliseconds delay, Task task) {
+Result<std::uint64_t> ThreadPool::schedule_after(std::chrono::milliseconds delay,
+                                                 Task task) {
   ensure_timer_thread();
 
   if (delay < std::chrono::milliseconds(0)) {
@@ -356,22 +355,13 @@ std::uint64_t ThreadPool::schedule_after(std::chrono::milliseconds delay, Task t
   {
     std::lock_guard<std::mutex> lock(timer_mutex_);
     if (timer_stopping_) {
-      return 0;
+      return cppkit::fail(cppkit::errc::k_shutdown, name_ + " is shutting down");
     }
     const auto iterator = timers_.emplace(Clock::now() + delay, entry);
     entry->iterator = iterator;
     active_timers_[id] = std::move(entry);
   }
   timer_cv_.notify_all();
-  return id;
-}
-
-Result<std::uint64_t> ThreadPool::try_schedule_after(std::chrono::milliseconds delay,
-                                                     Task task) {
-  const std::uint64_t id = schedule_after(delay, std::move(task));
-  if (id == 0) {
-    return cppkit::fail(cppkit::errc::k_shutdown, name_ + " is shutting down");
-  }
   return id;
 }
 

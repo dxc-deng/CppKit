@@ -14,16 +14,8 @@ void UdpSocket::set_reuse_addr(bool on) { sockets::set_reuse_addr(fd_, on); }
 
 void UdpSocket::set_broadcast(bool on) { sockets::set_broadcast(fd_, on); }
 
-io_size UdpSocket::send_to(const void* data, std::size_t len, const InetAddress& address) {
-  return sockets::send_to(fd_, data, len, address);
-}
-
-io_size UdpSocket::receive_from(void* data, std::size_t len, InetAddress* peer_address) {
-  return sockets::receive_from(fd_, data, len, peer_address);
-}
-
-Result<std::size_t> UdpSocket::try_send_to(const void* data, std::size_t len,
-                                           const InetAddress& address) {
+Result<std::size_t> UdpSocket::send_to(const void* data, std::size_t len,
+                                       const InetAddress& address) {
   if (!valid()) {
     return cppkit::fail(cppkit::errc::k_closed, "UdpSocket is closed");
   }
@@ -44,8 +36,8 @@ Result<std::size_t> UdpSocket::try_send_to(const void* data, std::size_t len,
   }
 }
 
-Result<std::optional<io_size>> UdpSocket::try_receive_from(void* data, std::size_t len,
-                                                           InetAddress* peer_address) {
+Result<std::optional<io_size>> UdpSocket::receive_from(void* data, std::size_t len,
+                                                       InetAddress* peer_address) {
   if (!valid()) {
     return cppkit::fail(cppkit::errc::k_closed, "UdpSocket is closed");
   }

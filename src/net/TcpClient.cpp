@@ -19,14 +19,7 @@ TcpClient::TcpClient(EventLoop* loop, const InetAddress& server_address, std::st
       [this](Socket socket, const InetAddress& local_address, const InetAddress& peer_address) {
         new_connection(std::move(socket), local_address, peer_address);
       });
-  connector_->set_error_callback([this](int error) {
-    const Error failure(sockets::make_error_code(error), name_);
-    if (error_callback_) {
-      try {
-        error_callback_(error);
-      } catch (...) {
-      }
-    }
+  connector_->set_error_callback([this](const Error& failure) {
     if (error_handler_) {
       try {
         error_handler_(failure);

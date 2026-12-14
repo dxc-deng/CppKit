@@ -16,18 +16,18 @@ using namespace cppkit::net;
 using namespace std::chrono_literals;
 
 TEST(NetError, ResolveReturnsStructuredError) {
-  auto invalid = InetAddress::try_resolve("256.256.256.256", 80);
+  auto invalid = InetAddress::resolve("256.256.256.256", 80);
   EXPECT_FALSE(invalid.has_value());
   EXPECT_EQ(invalid.error().code(), make_error_code(errc::k_resolution_failed));
 
-  auto valid = InetAddress::try_resolve("127.0.0.1", 80);
+  auto valid = InetAddress::resolve("127.0.0.1", 80);
   EXPECT_TRUE(valid.has_value());
   EXPECT_EQ(valid->port(), 80);
 }
 
 TEST(NetError, AsyncResolveReturnsStructuredError) {
   ThreadPool pool(2);
-  auto future = InetAddress::try_resolve_async(pool, "127.0.0.1", 8080);
+  auto future = InetAddress::resolve_async(pool, "127.0.0.1", 8080);
   auto result = future.get();
   EXPECT_TRUE(result.has_value());
   EXPECT_EQ(result->port(), 8080);
@@ -35,43 +35,43 @@ TEST(NetError, AsyncResolveReturnsStructuredError) {
 
 TEST(NetError, TcpServerStartStatus) {
   EventLoopThread thread({}, "error-server");
-  EventLoop* loop = thread.start_loop();
+  EventLoop* loop = thread.start_loop().value();
 
   TcpServer server(loop, InetAddress("127.0.0.1", 0), "ErrorServer");
-  auto first = server.try_start();
+  auto first = server.start();
   EXPECT_TRUE(first.has_value());
 
-  auto second = server.try_start();
+  auto second = server.start();
   EXPECT_FALSE(second.has_value());
   EXPECT_EQ(second.error().code(), make_error_code(errc::k_invalid_state));
 
   server.stop();
-  auto after_stop = server.try_start();
+  auto after_stop = server.start();
   EXPECT_FALSE(after_stop.has_value());
   EXPECT_EQ(after_stop.error().code(), make_error_code(errc::k_shutdown));
 }
 
 TEST(NetError, EventLoopThreadStartAfterStop) {
   EventLoopThread thread({}, "error-loop");
-  auto started = thread.try_start_loop();
+  auto started = thread.start_loop();
   EXPECT_TRUE(started.has_value());
   thread.stop();
 
-  auto stopped = thread.try_start_loop();
+  auto stopped = thread.start_loop();
   EXPECT_FALSE(stopped.has_value());
   EXPECT_EQ(stopped.error().code(), make_error_code(errc::k_shutdown));
 }
 
 TEST(NetError, TcpClientConnectCallbackReportsFailure) {
   EventLoopThread server_thread({}, "connect-error-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
   TcpServer server(server_loop, InetAddress("127.0.0.1", 0), "ConnectErrorServer");
-  EXPECT_TRUE(server.try_start().has_value());
+  EXPECT_TRUE(server.start().has_value());
   const std::uint16_t port = server.listen_address().port();
   server.stop();
 
   EventLoopThread client_thread({}, "connect-error-client");
-  EventLoop* client_loop = client_thread.start_loop();
+  EventLoop* client_loop = client_thread.start_loop().value();
   TcpClient client(client_loop, InetAddress("127.0.0.1", port), "ConnectErrorClient");
 
   std::promise<Status> result;
@@ -96,12 +96,12 @@ TEST(NetError, UdpNonBlockingReceiveIsNotAnError) {
   socket.bind(InetAddress("127.0.0.1", 0));
 
   char buffer[16] = {};
-  auto result = socket.try_receive_from(buffer, sizeof(buffer));
+  auto result = socket.receive_from(buffer, sizeof(buffer));
   EXPECT_TRUE(result.has_value());
   EXPECT_FALSE(result->has_value());
 
   socket.close();
-  auto closed = socket.try_send_to("x", InetAddress("127.0.0.1", 9));
+  auto closed = socket.send_to("x", InetAddress("127.0.0.1", 9));
   EXPECT_FALSE(closed.has_value());
   EXPECT_EQ(closed.error().code(), make_error_code(errc::k_closed));
 }

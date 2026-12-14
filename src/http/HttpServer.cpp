@@ -97,9 +97,7 @@ void HttpServer::add_stream_route(std::string path, StreamHandler handler) {
   stream_routes_[std::move(path)] = std::move(handler);
 }
 
-bool HttpServer::start() { return static_cast<bool>(try_start()); }
-
-Status HttpServer::try_start() { return server_.try_start(); }
+Status HttpServer::start() { return server_.start(); }
 
 void HttpServer::stop() { server_.stop(); }
 
@@ -141,7 +139,9 @@ void HttpServer::on_message(const net::TcpConnectionPtr& connection, net::Buffer
 
   while (true) {
     if (result == ParseState::k_error) {
-      send_error(connection, state.parser.error_status(), state.parser.error());
+      const ParseError* error = state.parser.parse_error();
+      send_error(connection, error != nullptr ? error->http_status : 400,
+                 error != nullptr ? error->detail : std::string("malformed request"));
       return;
     }
 
@@ -210,7 +210,18 @@ void HttpServer::on_message(const net::TcpConnectionPtr& connection, net::Buffer
       response.headers.set("Date", http_date());
       response.headers.set("Server", options_.name);
 
-      connection->send(serialize(response, request.method != Method::k_head));
+      auto wire = serialize(response, request.method != Method::k_head);
+      if (!wire) {
+        if (error_handler_) {
+          try {
+            error_handler_(wire.error());
+          } catch (...) {
+          }
+        }
+        connection->force_close();
+        return;
+      }
+      connection->send(*wire);
       if (!response.keep_alive) {
         connection->shutdown();
         return;
@@ -270,7 +281,12 @@ void HttpServer::send_error(const net::TcpConnectionPtr& connection, int status,
   response.headers.set("Date", http_date());
   response.headers.set("Server", options_.name);
   response.body = message.empty() ? std::string(status_text(status)) + "\n" : message + "\n";
-  connection->send(serialize(response));
+  auto wire = serialize(response);
+  if (!wire) {
+    connection->force_close();
+    return;
+  }
+  connection->send(*wire);
   connection->shutdown();
 }
 

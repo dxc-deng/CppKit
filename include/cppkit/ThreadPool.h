@@ -24,12 +24,6 @@
 
 namespace cppkit {
 
-class ThreadPoolRejected : public std::runtime_error {
- public:
-  ThreadPoolRejected() : std::runtime_error("thread pool rejected the task") {}
-  explicit ThreadPoolRejected(const char* message) : std::runtime_error(message) {}
-};
-
 class ThreadPoolCancelled : public std::runtime_error {
  public:
   ThreadPoolCancelled() : std::runtime_error("thread pool task cancelled") {}
@@ -49,9 +43,9 @@ struct ThreadPoolMetrics {
 //
 // Each worker owns LIFO normal/low-priority deques and steals from other
 // workers when its own queues are empty. High-priority tasks use a shared
-// queue and are always checked first. post()/submit() return false/throw
-// ThreadPoolRejected after shutdown starts. When a bounded queue is full,
-// k_block waits for space and k_reject rejects immediately. shutdown(true)
+// queue and are always checked first. post()/submit() report rejection as
+// Status/Result errors. When a bounded queue is full, k_block waits for space
+// and k_reject rejects immediately. shutdown(true)
 // drains queued tasks; shutdown(false) discards them. The destructor performs
 // a graceful drain.
 class ThreadPool {
@@ -99,44 +93,30 @@ class ThreadPool {
   ThreadPool(ThreadPool&&) = delete;
   ThreadPool& operator=(ThreadPool&&) = delete;
 
-  bool post(Task task);
-  bool post(Task task, Priority priority);
+  Status post(Task task);
+  Status post(Task task, Priority priority);
 
-  // Non-throwing submission result. A false post() maps to k_shutdown,
-  // k_rejected, or k_overflow here.
-  Status try_post(Task task, Priority priority = Priority::k_normal);
-
-  // Returns a task id, or 0 when the pool is not accepting tasks. cancel(id)
-  // removes a still-queued task and prevents it from running.
-  std::uint64_t post_cancellable(Task task);
-  std::uint64_t post_cancellable(Task task, Priority priority);
+  // Returns a task id. cancel(id) removes a still-queued task and prevents it
+  // from running.
+  Result<std::uint64_t> post_cancellable(Task task);
+  Result<std::uint64_t> post_cancellable(Task task, Priority priority);
 
   template <typename F, typename = std::enable_if_t<std::is_invocable_v<F&>>>
-  bool post(F&& task) {
+  Status post(F&& task) {
     return post(Task(std::forward<F>(task)));
   }
 
   template <typename F, typename = std::enable_if_t<std::is_invocable_v<F&>>>
-  bool post(F&& task, Priority priority) {
+  Status post(F&& task, Priority priority) {
     return post(Task(std::forward<F>(task)), priority);
   }
 
-  // Enqueues a callable and returns a future for its result. Throws
-  // ThreadPoolRejected when the pool is shutting down or rejects the task.
-  template <typename F, typename... Args>
-  Result<std::future<std::invoke_result_t<F, Args...>>> try_submit(
-      F&& function, Args&&... args) {
-    try {
-      return submit(std::forward<F>(function), std::forward<Args>(args)...);
-    } catch (const ThreadPoolRejected& error) {
-      return cppkit::fail(cppkit::errc::k_rejected, error.what());
-    } catch (const std::exception& error) {
-      return cppkit::fail(cppkit::errc::k_unknown, error.what());
-    }
-  }
+  // Enqueues a callable and returns a future for its result. Submission
+  // failures are Result errors; task exceptions remain in the future.
 
   template <typename F, typename... Args>
-  std::future<std::invoke_result_t<F, Args...>> submit(F&& function, Args&&... args) {
+  Result<std::future<std::invoke_result_t<F, Args...>>> submit(
+      F&& function, Args&&... args) {
     using Result = std::invoke_result_t<F, Args...>;
 
     auto callable = std::make_shared<std::decay_t<F>>(std::forward<F>(function));
@@ -153,8 +133,9 @@ class ThreadPool {
         });
 
     auto future = packaged->get_future();
-    if (!post([packaged] { (*packaged)(); })) {
-      throw ThreadPoolRejected("thread pool is not accepting tasks");
+    const Status status = post([packaged] { (*packaged)(); });
+    if (!status) {
+      return std::unexpected(status.error());
     }
     return future;
   }
@@ -162,7 +143,7 @@ class ThreadPool {
   // Like submit(), but the returned id can be passed to cancel(). A cancelled
   // task's future throws ThreadPoolCancelled.
   template <typename F, typename... Args>
-  std::pair<std::future<std::invoke_result_t<F, Args...>>, std::uint64_t>
+  Result<std::pair<std::future<std::invoke_result_t<F, Args...>>, std::uint64_t>>
   submit_cancellable(F&& function, Args&&... args) {
     using Result = std::invoke_result_t<F, Args...>;
 
@@ -193,7 +174,7 @@ class ThreadPool {
       }
     });
 
-    const std::uint64_t id = post_cancellable(
+    auto id = post_cancellable(
         std::move(task),
         [promise] {
           try {
@@ -202,44 +183,43 @@ class ThreadPool {
           }
         },
         Priority::k_normal);
-    if (id == 0) {
-      throw ThreadPoolRejected("thread pool is not accepting tasks");
+    if (!id) {
+      return std::unexpected(id.error());
     }
-    return {std::move(future), id};
+    return std::make_pair(std::move(future), *id);
   }
 
   // Cancels a queued task by id. Returns false when the task is unknown or has
   // already started executing.
   bool cancel(std::uint64_t id);
 
-  // Runs a task after a delay. Returns 0 when the pool is shutting down.
-  std::uint64_t schedule_after(std::chrono::milliseconds delay, Task task);
-  Result<std::uint64_t> try_schedule_after(std::chrono::milliseconds delay, Task task);
+  // Runs a task after a delay. Returns k_shutdown when the pool has stopped.
+  Result<std::uint64_t> schedule_after(std::chrono::milliseconds delay, Task task);
 
   // Cancels a scheduled task that has not started yet.
   bool cancel_timer(std::uint64_t id);
 
   template <typename F, typename... Args>
-  std::future<std::invoke_result_t<F, Args...>> submit_after(
+  Result<std::future<std::invoke_result_t<F, Args...>>> submit_after(
       std::chrono::milliseconds delay, F&& function, Args&&... args) {
-    using Result = std::invoke_result_t<F, Args...>;
+    using TaskResult = std::invoke_result_t<F, Args...>;
 
     auto callable = std::make_shared<std::decay_t<F>>(std::forward<F>(function));
     auto arguments =
         std::make_shared<std::tuple<std::decay_t<Args>...>>(std::forward<Args>(args)...);
-    auto packaged = std::make_shared<std::packaged_task<Result()>>(
-        [callable, arguments]() -> Result {
+    auto packaged = std::make_shared<std::packaged_task<TaskResult()>>(
+        [callable, arguments]() -> TaskResult {
           return std::apply(
-              [&callable](auto&&... unpacked) -> Result {
+              [&callable](auto&&... unpacked) -> TaskResult {
                 return std::invoke(*callable, std::forward<decltype(unpacked)>(unpacked)...);
               },
               std::move(*arguments));
         });
 
     auto future = packaged->get_future();
-    const std::uint64_t id = schedule_after(delay, [packaged] { (*packaged)(); });
-    if (id == 0) {
-      throw ThreadPoolRejected("thread pool is not accepting tasks");
+    auto id = schedule_after(delay, [packaged] { (*packaged)(); });
+    if (!id) {
+      return std::unexpected(id.error());
     }
     return future;
   }
@@ -293,8 +273,8 @@ class ThreadPool {
 
   Status enqueue(Task task, std::uint64_t id, std::function<void()> on_cancel,
                  Priority priority);
-  std::uint64_t post_cancellable(Task task, std::function<void()> on_cancel,
-                                 Priority priority);
+  Result<std::uint64_t> post_cancellable(Task task, std::function<void()> on_cancel,
+                                         Priority priority);
 
   bool begin_post();
   void end_post();

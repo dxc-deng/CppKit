@@ -29,12 +29,7 @@ void EventLoopThread::stop() {
   }
 }
 
-EventLoop* EventLoopThread::start_loop() {
-  auto result = try_start_loop();
-  return result ? *result : nullptr;
-}
-
-Result<EventLoop*> EventLoopThread::try_start_loop() {
+Result<EventLoop*> EventLoopThread::start_loop() {
   std::unique_lock<std::mutex> lock(mutex_);
   if (exiting_) {
     return cppkit::fail(cppkit::errc::k_shutdown, name_);

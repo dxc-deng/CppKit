@@ -87,7 +87,7 @@ TEST(WebSocket, RejectsInvalidCloseCode) {
 
 TEST(WebSocketServer, SubprotocolNegotiation) {
   EventLoopThread loop_thread({}, "ws-protocol-server");
-  auto* loop = loop_thread.start_loop();
+  auto* loop = loop_thread.start_loop().value();
 
   WebSocketServer::Options options;
   options.path = "/ws";
@@ -104,8 +104,9 @@ TEST(WebSocketServer, SubprotocolNegotiation) {
   WebSocketClientOptions client_options;
   client_options.subprotocols = {"superchat", "chat"};
   WebSocketClient client(client_options);
-  client.connect("ws://127.0.0.1:" +
-                 std::to_string(server.listen_address().port()) + "/ws");
+  EXPECT_TRUE(client.connect("ws://127.0.0.1:" +
+                             std::to_string(server.listen_address().port()) + "/ws")
+                  .has_value());
 
   EXPECT_EQ(client.protocol(), std::string("chat"));
   EXPECT_EQ(protocol_future.get(), std::string("chat"));
@@ -115,7 +116,7 @@ TEST(WebSocketServer, SubprotocolNegotiation) {
 
 TEST(WebSocketServer, EchoTextAndBinary) {
   EventLoopThread loop_thread({}, "ws-test-server");
-  auto* loop = loop_thread.start_loop();
+  auto* loop = loop_thread.start_loop().value();
 
   WebSocketServer::Options options;
   options.path = "/ws";
@@ -138,27 +139,30 @@ TEST(WebSocketServer, EchoTextAndBinary) {
   WebSocketClient client;
   const std::string url =
       "ws://127.0.0.1:" + std::to_string(server.listen_address().port()) + "/ws";
-  client.connect(url);
+  EXPECT_TRUE(client.connect(url).has_value());
   EXPECT_TRUE(client.connected());
   EXPECT_TRUE(opened_future.wait_for(5s) == std::future_status::ready);
 
-  client.send_text("hello websocket");
-  auto message = client.receive();
-  EXPECT_TRUE(message.has_value());
-  EXPECT_FALSE(message->binary);
-  EXPECT_EQ(message->data, std::string("hello websocket"));
+  EXPECT_TRUE(client.send_text("hello websocket").has_value());
+  auto received = client.receive();
+  EXPECT_TRUE(received.has_value());
+  EXPECT_TRUE(received->has_value());
+  EXPECT_FALSE(received->value().binary);
+  EXPECT_EQ(received->value().data, std::string("hello websocket"));
 
-  client.send_binary(std::string("\x00\x01\x02", 3));
-  message = client.receive();
-  EXPECT_TRUE(message.has_value());
-  EXPECT_TRUE(message->binary);
-  EXPECT_EQ(message->data, std::string("\x00\x01\x02", 3));
+  EXPECT_TRUE(client.send_binary(std::string("\x00\x01\x02", 3)).has_value());
+  received = client.receive();
+  EXPECT_TRUE(received.has_value());
+  EXPECT_TRUE(received->has_value());
+  EXPECT_TRUE(received->value().binary);
+  EXPECT_EQ(received->value().data, std::string("\x00\x01\x02", 3));
 
-  client.ping("ping");
-  client.send_text("after ping");
-  message = client.receive();
-  EXPECT_TRUE(message.has_value());
-  EXPECT_EQ(message->data, std::string("after ping"));
+  EXPECT_TRUE(client.ping("ping").has_value());
+  EXPECT_TRUE(client.send_text("after ping").has_value());
+  received = client.receive();
+  EXPECT_TRUE(received.has_value());
+  EXPECT_TRUE(received->has_value());
+  EXPECT_EQ(received->value().data, std::string("after ping"));
 
   client.close();
   EXPECT_FALSE(client.connected());
@@ -167,7 +171,7 @@ TEST(WebSocketServer, EchoTextAndBinary) {
 
 TEST(WebSocketServer, DestroyWithOpenConnection) {
   EventLoopThread loop_thread({}, "ws-destroy-server");
-  auto* loop = loop_thread.start_loop();
+  auto* loop = loop_thread.start_loop().value();
 
   auto server = std::make_unique<WebSocketServer>(
       loop, InetAddress("127.0.0.1", 0), "WsDestroyServer");
@@ -178,12 +182,15 @@ TEST(WebSocketServer, DestroyWithOpenConnection) {
   EXPECT_TRUE(server->start());
 
   WebSocketClient client;
-  client.connect("ws://127.0.0.1:" +
-                 std::to_string(server->listen_address().port()) + "/");
+  EXPECT_TRUE(client.connect("ws://127.0.0.1:" +
+                             std::to_string(server->listen_address().port()) + "/")
+                  .has_value());
   EXPECT_TRUE(client.connected());
   EXPECT_TRUE(opened_future.wait_for(5s) == std::future_status::ready);
 
   // Destroying the server with a live connection must shut it down safely.
   server.reset();
-  EXPECT_FALSE(client.receive().has_value());
+  auto closed = client.receive();
+  EXPECT_TRUE(closed.has_value());
+  EXPECT_FALSE(closed->has_value());
 }

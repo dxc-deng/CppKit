@@ -100,13 +100,13 @@ TEST(HttpParser, EnforcesLimits) {
   HttpParser header_parser(HttpParser::Mode::k_request, limits);
   EXPECT_EQ(header_parser.feed("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"),
             ParseState::k_error);
-  EXPECT_EQ(header_parser.error_status(), 431);
+  EXPECT_EQ(header_parser.parse_error()->http_status, 431);
 
   HttpParser body_parser(HttpParser::Mode::k_request, ParseLimits{1024, 4});
   const std::string wire =
       "POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello";
   EXPECT_TRUE(body_parser.feed(wire) == ParseState::k_error);
-  EXPECT_EQ(body_parser.error_status(), 413);
+  EXPECT_EQ(body_parser.parse_error()->http_status, 413);
 }
 
 TEST(HttpParser, RejectsMalformedMessages) {

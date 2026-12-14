@@ -29,7 +29,7 @@ struct ServerAndClient {
 
   ServerAndClient()
       : server_thread({}, "reconnect-server"),
-        server(server_thread.start_loop(), InetAddress("127.0.0.1", 0), "ReconnectServer") {}
+        server(server_thread.start_loop().value(), InetAddress("127.0.0.1", 0), "ReconnectServer") {}
 };
 
 }  // namespace

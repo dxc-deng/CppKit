@@ -545,6 +545,7 @@ namespace detail {
 template <typename T>
 Task<void> watch_task(Task<T> task, std::promise<T> promise,
                       std::shared_ptr<TaskCompletion> completion) {
+  std::exception_ptr exception;
   try {
     if constexpr (std::is_void_v<T>) {
       co_await std::move(task);
@@ -553,7 +554,15 @@ Task<void> watch_task(Task<T> task, std::promise<T> promise,
       promise.set_value(co_await std::move(task));
     }
   } catch (...) {
-    auto exception = std::current_exception();
+    exception = std::current_exception();
+  }
+
+  if (exception) {
+    // Destroy the child frame before publishing the exception. The frame owns
+    // an exception_ptr to the same object, so releasing it concurrently with a
+    // waiter that reads error.what() would be a race.
+    task = Task<T>{};
+
     try {
       std::rethrow_exception(exception);
     } catch (const TaskCancelled&) {
@@ -563,6 +572,7 @@ Task<void> watch_task(Task<T> task, std::promise<T> promise,
     }
     promise.set_exception(exception);
   }
+
   completion->notify();
 }
 

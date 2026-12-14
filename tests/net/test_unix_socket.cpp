@@ -24,16 +24,19 @@ std::filesystem::path make_socket_path() {
           std::to_string(counter.fetch_add(1)) + ".sock");
 }
 
-io_size receive_with_retry(UnixSocket& socket, void* data, std::size_t len) {
-  io_size result = -1;
+cppkit::Result<io_size> receive_with_retry(UnixSocket& socket, void* data,
+                                           std::size_t len) {
   for (int i = 0; i < 2000; ++i) {
-    result = socket.receive(data, len);
-    if (result >= 0) {
-      break;
+    auto result = socket.receive(data, len);
+    if (!result) {
+      return std::unexpected(result.error());
+    }
+    if (result->has_value()) {
+      return **result;
     }
     std::this_thread::sleep_for(1ms);
   }
-  return result;
+  return cppkit::fail(cppkit::errc::k_timeout, "Unix socket receive timed out");
 }
 
 }  // namespace
@@ -49,7 +52,7 @@ TEST(UnixSocket, LoopbackRoundTrip) {
     listener.listen(4);
 
     UnixSocket client;
-    client.connect(UnixAddress(path.string()));
+    EXPECT_TRUE(client.connect(UnixAddress(path.string())).has_value());
 
     UnixSocket accepted;
     for (int i = 0; i < 2000; ++i) {
@@ -62,11 +65,14 @@ TEST(UnixSocket, LoopbackRoundTrip) {
     EXPECT_TRUE(accepted.valid());
 
     const std::string message = "hello unix socket";
-    EXPECT_EQ(client.send(message), static_cast<cppkit::net::io_size>(message.size()));
+    auto sent = client.send(message);
+    EXPECT_TRUE(sent.has_value());
+    EXPECT_EQ(*sent, static_cast<cppkit::net::io_size>(message.size()));
 
     char buffer[128] = {};
-    const cppkit::net::io_size received =
-        receive_with_retry(accepted, buffer, sizeof(buffer));
+    auto received_result = receive_with_retry(accepted, buffer, sizeof(buffer));
+    EXPECT_TRUE(received_result.has_value());
+    const cppkit::net::io_size received = received_result.value_or(0);
     EXPECT_EQ(received, static_cast<cppkit::net::io_size>(message.size()));
     EXPECT_EQ(std::string(buffer, static_cast<std::size_t>(received)), message);
     const UnixAddress local = listener.local_address();

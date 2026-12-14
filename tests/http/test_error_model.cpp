@@ -42,26 +42,26 @@ TEST(HttpError, SerializerRejectsHeaderInjection) {
   request.target = "/";
   request.headers.set("X-Test", "value\r\nInjected: yes");
 
-  auto wire = try_serialize(request);
+  auto wire = serialize(request);
   EXPECT_FALSE(wire.has_value());
   EXPECT_EQ(wire.error().code(), make_error_code(errc::k_protocol));
 }
 
 TEST(HttpError, InvalidUrlsAreInvalidUrl) {
   HttpClient client;
-  auto http = client.try_get("ftp://127.0.0.1/");
+  auto http = client.get("ftp://127.0.0.1/");
   EXPECT_FALSE(http.has_value());
   EXPECT_EQ(http.error().code(), make_error_code(errc::k_invalid_url));
 
   WebSocketClient websocket;
-  auto ws = websocket.try_connect("http://127.0.0.1/");
+  auto ws = websocket.connect("http://127.0.0.1/");
   EXPECT_FALSE(ws.has_value());
   EXPECT_EQ(ws.error().code(), make_error_code(errc::k_invalid_url));
 }
 
 TEST(HttpError, WebSocketDisconnectedAndFrameErrors) {
   WebSocketClient client;
-  auto message = client.try_receive();
+  auto message = client.receive();
   EXPECT_FALSE(message.has_value());
   EXPECT_EQ(message.error().code(), make_error_code(errc::k_not_connected));
 

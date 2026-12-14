@@ -130,14 +130,15 @@ class Channel {
   }
 
   void close() {
-    close(std::make_exception_ptr(ChannelClosed("channel is closed")));
+    close(Error(make_error_code(errc::k_closed), "channel is closed"));
   }
 
   // Closes the channel with a custom reason. Pending and future send/receive
-  // operations rethrow this exception when no queued value remains.
-  void close(std::exception_ptr reason) {
+  // operations throw ChannelClosed carrying this Error when no queued value
+  // remains.
+  void close(Error reason) {
     if (!reason) {
-      reason = std::make_exception_ptr(ChannelClosed("channel is closed"));
+      reason = Error(make_error_code(errc::k_closed), "channel is closed");
     }
 
     std::vector<std::shared_ptr<detail::Waiter>> waiters;
@@ -147,7 +148,7 @@ class Channel {
         return;
       }
       closed_ = true;
-      close_error_ = std::move(reason);
+      close_error_ = std::make_exception_ptr(ChannelClosed(std::move(reason)));
 
       waiters.reserve(send_waiters_.size() + receive_waiters_.size());
       while (!send_waiters_.empty()) {
@@ -163,10 +164,6 @@ class Channel {
     for (const auto& waiter : waiters) {
       (void)waiter->request_resume();
     }
-  }
-
-  void close(Error reason) {
-    close(std::make_exception_ptr(ChannelClosed(std::move(reason))));
   }
 
   bool is_closed() const {
@@ -186,35 +183,28 @@ class Channel {
     return queue_.empty();
   }
 
-  // Non-blocking send. Returns false when a bounded channel is full. Throws
-  // ChannelClosed when the channel is closed.
-  bool try_send(T value) {
-    std::shared_ptr<detail::Waiter> receiver;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if (closed_) {
-        std::rethrow_exception(close_error_);
-      }
-      if (capacity_ != 0 && queue_.size() >= capacity_) {
-        return false;
-      }
-      queue_.push_back(std::move(value));
-      if (!receive_waiters_.empty()) {
-        receiver = std::move(receive_waiters_.front());
-        receive_waiters_.pop_front();
-      }
-    }
-
-    if (receiver) {
-      (void)receiver->request_resume();
-    }
-    return true;
-  }
-
-  Status try_send_result(T value) {
+  // Non-blocking send. Capacity exhaustion is errc::k_overflow; a closed
+  // channel is errc::k_closed.
+  Status try_send(T value) {
     try {
-      if (!try_send(std::move(value))) {
-        return cppkit::fail(cppkit::errc::k_overflow, "channel capacity reached");
+      std::shared_ptr<detail::Waiter> receiver;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (closed_) {
+          std::rethrow_exception(close_error_);
+        }
+        if (capacity_ != 0 && queue_.size() >= capacity_) {
+          return cppkit::fail(cppkit::errc::k_overflow, "channel capacity reached");
+        }
+        queue_.push_back(std::move(value));
+        if (!receive_waiters_.empty()) {
+          receiver = std::move(receive_waiters_.front());
+          receive_waiters_.pop_front();
+        }
+      }
+
+      if (receiver) {
+        (void)receiver->request_resume();
       }
       return cppkit::ok();
     } catch (const ChannelClosed& error) {
@@ -224,35 +214,30 @@ class Channel {
     }
   }
 
-  // Non-blocking receive. Returns nullopt when no value is queued. Throws
-  // ChannelClosed when the channel is closed and empty.
-  std::optional<T> try_receive() {
-    std::optional<T> value;
-    std::shared_ptr<detail::Waiter> sender;
-
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if (!queue_.empty()) {
-        value.emplace(std::move(queue_.front()));
-        queue_.pop_front();
-        if (!send_waiters_.empty()) {
-          sender = std::move(send_waiters_.front());
-          send_waiters_.pop_front();
-        }
-      } else if (closed_) {
-        std::rethrow_exception(close_error_);
-      }
-    }
-
-    if (sender) {
-      (void)sender->request_resume();
-    }
-    return value;
-  }
-
-  Result<std::optional<T>> try_receive_result() {
+  // Non-blocking receive. nullopt means no value is currently queued.
+  Result<std::optional<T>> try_receive() {
     try {
-      return try_receive();
+      std::optional<T> value;
+      std::shared_ptr<detail::Waiter> sender;
+
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!queue_.empty()) {
+          value.emplace(std::move(queue_.front()));
+          queue_.pop_front();
+          if (!send_waiters_.empty()) {
+            sender = std::move(send_waiters_.front());
+            send_waiters_.pop_front();
+          }
+        } else if (closed_) {
+          std::rethrow_exception(close_error_);
+        }
+      }
+
+      if (sender) {
+        (void)sender->request_resume();
+      }
+      return value;
     } catch (const ChannelClosed& error) {
       return std::unexpected(error.error());
     } catch (const std::exception& error) {

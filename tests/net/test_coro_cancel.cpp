@@ -95,7 +95,7 @@ Task<void> cancellable_loop_sleep(EventLoop* loop, std::promise<void>& started,
 
 TEST(CoroCancel, CoroClientConnectCancellation) {
   EventLoopThread client_thread({}, "connect-cancel-client");
-  EventLoop* client_loop = client_thread.start_loop();
+  EventLoop* client_loop = client_thread.start_loop().value();
 
   socket_t fd = sockets::create_nonblocking(AF_INET);
   sockets::bind(fd, InetAddress("127.0.0.1", 0));
@@ -115,7 +115,7 @@ TEST(CoroCancel, CoroClientConnectCancellation) {
 
 TEST(CoroCancel, EventLoopStopCancelsSleep) {
   EventLoopThread loop_thread({}, "coro-stop-loop");
-  EventLoop* loop = loop_thread.start_loop();
+  EventLoop* loop = loop_thread.start_loop().value();
 
   std::promise<void> started;
   auto started_future = started.get_future();
@@ -143,7 +143,7 @@ TEST(CoroCancel, EventLoopStopCancelsSleep) {
 
 TEST(CoroCancel, ReadCancellationOnNetConnection) {
   EventLoopThread server_thread({}, "coro-cancel-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   auto server =
       std::make_unique<CoroServer>(server_loop, InetAddress("127.0.0.1", 0), "CancelServer");
@@ -154,7 +154,7 @@ TEST(CoroCancel, ReadCancellationOnNetConnection) {
   server->start();
 
   EventLoopThread client_thread({}, "coro-cancel-client");
-  EventLoop* client_loop = client_thread.start_loop();
+  EventLoop* client_loop = client_thread.start_loop().value();
 
   auto client = CoroClient::create(client_loop, server->listen_address(), "CancelClient");
   CoroConnection::Ptr connection;

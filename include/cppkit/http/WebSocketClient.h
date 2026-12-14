@@ -32,29 +32,26 @@ class WebSocketClient {
   WebSocketClient(const WebSocketClient&) = delete;
   WebSocketClient& operator=(const WebSocketClient&) = delete;
 
-  void connect(std::string_view url);
-  Status try_connect(std::string_view url);
+  Status connect(std::string_view url);
   bool connected() const noexcept { return connected_; }
   const std::string& protocol() const noexcept { return protocol_; }
 
-  void send_text(std::string_view text);
-  void send_binary(std::string_view data);
-  void ping(std::string_view payload = {});
-
-  Status try_send_text(std::string_view text);
-  Status try_send_binary(std::string_view data);
-  Status try_ping(std::string_view payload = {});
-
-  // Returns nullopt when the connection is closed.
-  std::optional<WebSocketMessage> receive();
+  Status send_text(std::string_view text);
+  Status send_binary(std::string_view data);
+  Status ping(std::string_view payload = {});
 
   // nullopt means the peer closed the connection; timeout, protocol, and I/O
   // failures are Error values.
-  Result<std::optional<WebSocketMessage>> try_receive();
+  Result<std::optional<WebSocketMessage>> receive();
 
   void close(std::uint16_t code = 1000, std::string_view reason = {});
 
  private:
+  void connect_impl(std::string_view url);
+  void send_text_impl(std::string_view text);
+  void send_binary_impl(std::string_view data);
+  void ping_impl(std::string_view payload);
+  std::optional<WebSocketMessage> receive_impl();
   void send_frame(WebSocketOpcode opcode, std::string_view payload);
   void close_socket() noexcept;
 

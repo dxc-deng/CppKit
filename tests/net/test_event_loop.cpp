@@ -159,7 +159,7 @@ TEST(EventLoop, RunAtAbsoluteTime) {
 
 TEST(EventLoopThread, RunsLoopOnAnotherThread) {
   EventLoopThread thread({}, "loop-test");
-  EventLoop* loop = thread.start_loop();
+  EventLoop* loop = thread.start_loop().value();
   EXPECT_TRUE(loop != nullptr);
 
   std::promise<std::thread::id> promise;

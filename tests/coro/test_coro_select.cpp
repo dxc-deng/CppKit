@@ -120,7 +120,7 @@ TEST(CoroSelect, ClosedChannelThrows) {
   std::string message;
   sync_wait(runtime, select_closed(first, second, threw, message));
   EXPECT_TRUE(threw);
-  EXPECT_EQ(message, std::string("channel is closed"));
+  EXPECT_EQ(message, std::string("operation on a closed object: channel is closed"));
 }
 
 TEST(CoroSelect, CancellationStopsWaiter) {

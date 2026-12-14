@@ -87,7 +87,7 @@ ParsedUrl parse_url(std::string_view url) {
   }
 
   ParsedUrl parsed;
-  auto resolved = net::InetAddress::try_resolve(host, port);
+  auto resolved = net::InetAddress::resolve(host, port);
   if (!resolved) {
     throw std::system_error(resolved.error().code(), resolved.error().message());
   }
@@ -146,18 +146,31 @@ void wait_fd(net::socket_t fd, bool for_write, std::chrono::steady_clock::time_p
 
 }  // namespace
 
-HttpResponse HttpClient::get(std::string_view url, HttpHeaders headers) {
+Result<HttpResponse> HttpClient::get(std::string_view url, HttpHeaders headers) {
   return request(Method::k_get, url, {}, std::move(headers));
 }
 
-HttpResponse HttpClient::post(std::string_view url, std::string body,
-                              std::string content_type, HttpHeaders headers) {
+Result<HttpResponse> HttpClient::post(std::string_view url, std::string body,
+                                      std::string content_type, HttpHeaders headers) {
   headers.set("Content-Type", std::move(content_type));
   return request(Method::k_post, url, std::move(body), std::move(headers));
 }
 
-HttpResponse HttpClient::request(Method method, std::string_view url, std::string body,
-                                 HttpHeaders headers) {
+Result<HttpResponse> HttpClient::request(Method method, std::string_view url,
+                                         std::string body, HttpHeaders headers) {
+  try {
+    return perform_request(method, url, std::move(body), std::move(headers));
+  } catch (const std::system_error& error) {
+    return cppkit::fail(error.code(), error.what());
+  } catch (const std::invalid_argument& error) {
+    return cppkit::fail(cppkit::errc::k_invalid_url, error.what());
+  } catch (const std::exception& error) {
+    return cppkit::fail(cppkit::errc::k_unknown, error.what());
+  }
+}
+
+HttpResponse HttpClient::perform_request(Method method, std::string_view url, std::string body,
+                                         HttpHeaders headers) {
   ParsedUrl parsed = parse_url(url);
 
   HttpRequest request;
@@ -217,7 +230,7 @@ HttpResponse HttpClient::perform(const HttpRequest& request,
                                  const net::InetAddress& address) {
   net::sockets::ensure_winsock();
   const std::string key = address.to_ip_port();
-  auto serialized = try_serialize(request);
+  auto serialized = serialize(request);
   if (!serialized) {
     throw std::system_error(serialized.error().code(), serialized.error().message());
   }
@@ -303,9 +316,11 @@ HttpResponse HttpClient::perform(const HttpRequest& request,
             return response;
           }
           if (state == ParseState::k_error) {
+            const ParseError* error = parser.parse_error();
             throw std::system_error(
                 cppkit::make_error_code(cppkit::errc::k_protocol),
-                "HTTP response parse error: " + parser.error());
+                "HTTP response parse error: " +
+                    (error != nullptr ? error->detail : std::string()));
           }
           continue;
         }
@@ -316,9 +331,11 @@ HttpResponse HttpClient::perform(const HttpRequest& request,
             net::sockets::close(fd);
             return response;
           }
+          const ParseError* error = parser.parse_error();
           throw std::system_error(
               cppkit::make_error_code(cppkit::errc::k_protocol),
-              "HTTP response ended unexpectedly: " + parser.error());
+              "HTTP response ended unexpectedly: " +
+                  (error != nullptr ? error->detail : std::string()));
         }
         const int error = net::sockets::last_error();
         if (net::sockets::is_would_block(error) ||
@@ -342,30 +359,6 @@ HttpResponse HttpClient::perform(const HttpRequest& request,
 
   throw std::system_error(cppkit::make_error_code(cppkit::errc::k_unknown),
                           "HttpClient request failed");
-}
-
-Result<HttpResponse> HttpClient::try_request(Method method, std::string_view url,
-                                             std::string body, HttpHeaders headers) {
-  try {
-    return request(method, url, std::move(body), std::move(headers));
-  } catch (const std::system_error& error) {
-    return cppkit::fail(error.code(), error.what());
-  } catch (const std::invalid_argument& error) {
-    return cppkit::fail(cppkit::errc::k_invalid_url, error.what());
-  } catch (const std::exception& error) {
-    return cppkit::fail(cppkit::errc::k_unknown, error.what());
-  }
-}
-
-Result<HttpResponse> HttpClient::try_get(std::string_view url, HttpHeaders headers) {
-  return try_request(Method::k_get, url, {}, std::move(headers));
-}
-
-Result<HttpResponse> HttpClient::try_post(std::string_view url, std::string body,
-                                          std::string content_type,
-                                          HttpHeaders headers) {
-  headers.set("Content-Type", std::move(content_type));
-  return try_request(Method::k_post, url, std::move(body), std::move(headers));
 }
 
 }  // namespace cppkit::http

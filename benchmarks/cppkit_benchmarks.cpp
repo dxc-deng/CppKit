@@ -209,7 +209,10 @@ void bench_thread_pool(Suite& suite) {
     cppkit::ThreadPool pool(4, 0, "bench-latency");
     suite.latency("thread_pool.submit_latency/4", 2000, [&] {
       auto future = pool.submit([] { return 1; });
-      const int value = future.get();
+      if (!future) {
+        std::abort();
+      }
+      const int value = future->get();
       keep(&value);
     });
     pool.shutdown();
@@ -303,7 +306,11 @@ void bench_network(Suite& suite) {
   using namespace cppkit::net;
 
   EventLoopThread server_thread({}, "bench-echo-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  auto server_loop_result = server_thread.start_loop();
+  if (!server_loop_result) {
+    throw std::runtime_error(server_loop_result.error().message());
+  }
+  EventLoop* server_loop = *server_loop_result;
   TcpServer server(server_loop, InetAddress("127.0.0.1", 0), "BenchEchoServer");
   server.set_message_callback(
       [](const TcpConnectionPtr& connection, Buffer* buffer, ReceiveTime) {
@@ -314,7 +321,11 @@ void bench_network(Suite& suite) {
   }
 
   EventLoopThread client_thread({}, "bench-echo-client");
-  EventLoop* client_loop = client_thread.start_loop();
+  auto client_loop_result = client_thread.start_loop();
+  if (!client_loop_result) {
+    throw std::runtime_error(client_loop_result.error().message());
+  }
+  EventLoop* client_loop = *client_loop_result;
   TcpClient client(client_loop, server.listen_address(), "BenchEchoClient");
   std::promise<void> connected;
   auto connected_future = connected.get_future();

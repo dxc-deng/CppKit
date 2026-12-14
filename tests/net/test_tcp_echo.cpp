@@ -83,9 +83,9 @@ TEST(TcpClient, ConnectFailureReportsError) {
   client.set_retry_delay(10ms);
   client.set_max_retries(1);
 
-  std::promise<int> error_promise;
+  std::promise<cppkit::Error> error_promise;
   auto error_future = error_promise.get_future();
-  client.set_error_callback([&](int error) {
+  client.set_error_handler([&](const cppkit::Error& error) {
     error_promise.set_value(error);
     loop.quit();
   });
@@ -99,17 +99,18 @@ TEST(TcpClient, ConnectFailureReportsError) {
   if (error_future.wait_for(1s) != std::future_status::ready) {
     throw std::runtime_error("timeout waiting for connect error");
   }
-  const int error = error_future.get();
+  const cppkit::Error error = error_future.get();
+  const int error_value = error.code().value();
 #ifdef _WIN32
-  EXPECT_TRUE(error == WSAECONNREFUSED || error == WSAEADDRNOTAVAIL);
+  EXPECT_TRUE(error_value == WSAECONNREFUSED || error_value == WSAEADDRNOTAVAIL);
 #else
-  EXPECT_TRUE(error == ECONNREFUSED || error == EADDRNOTAVAIL);
+  EXPECT_TRUE(error_value == ECONNREFUSED || error_value == EADDRNOTAVAIL);
 #endif
 }
 
 TEST(TcpEcho, SingleClientRoundTrip) {
   EventLoopThread server_thread({}, "echo-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   auto server = std::make_unique<TcpServer>(server_loop, InetAddress("127.0.0.1", 0), "EchoServer");
   server->set_thread_num(2);
@@ -134,7 +135,7 @@ TEST(TcpEcho, SingleClientRoundTrip) {
   const InetAddress server_address = server->listen_address();
 
   EventLoopThread client_thread({}, "echo-client");
-  EventLoop* client_loop = client_thread.start_loop();
+  EventLoop* client_loop = client_thread.start_loop().value();
 
   TcpClient client(client_loop, server_address, "EchoClient");
   std::promise<void> client_connected;
@@ -178,7 +179,7 @@ TEST(TcpEcho, SingleClientRoundTrip) {
 
 TEST(TcpEcho, IPv6LoopbackRoundTrip) {
   EventLoopThread server_thread({}, "echo-server-v6");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   auto server = std::make_unique<TcpServer>(server_loop, InetAddress("::1", 0), "EchoServerV6");
   server->set_message_callback([](const TcpConnectionPtr& connection, Buffer* buffer, ReceiveTime) {
@@ -190,7 +191,7 @@ TEST(TcpEcho, IPv6LoopbackRoundTrip) {
   EXPECT_EQ(server_address.family(), AF_INET6);
 
   EventLoopThread client_thread({}, "echo-client-v6");
-  EventLoop* client_loop = client_thread.start_loop();
+  EventLoop* client_loop = client_thread.start_loop().value();
 
   TcpClient client(client_loop, server_address, "EchoClientV6");
   std::promise<void> connected;
@@ -227,7 +228,7 @@ TEST(TcpEcho, MultipleClientsWithThreadPool) {
   constexpr size_t k_expected_bytes = k_clients * k_messages_per_client * k_payload_size;
 
   EventLoopThread server_thread({}, "echo-server-multi");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   auto server =
       std::make_unique<TcpServer>(server_loop, InetAddress("127.0.0.1", 0), "MultiEchoServer");
@@ -255,7 +256,7 @@ TEST(TcpEcho, MultipleClientsWithThreadPool) {
   const InetAddress server_address = server->listen_address();
 
   EventLoopThread client_thread({}, "echo-client-multi");
-  EventLoop* client_loop = client_thread.start_loop();
+  EventLoop* client_loop = client_thread.start_loop().value();
 
   std::atomic<int> received_bytes{0};
   std::atomic<int> client_disconnected{0};

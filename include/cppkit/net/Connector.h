@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/Error.h>
 #include <cppkit/net/InetAddress.h>
 #include <cppkit/net/Socket.h>
 #include <cppkit/net/TimerId.h>
@@ -26,7 +27,7 @@ class Connector : public std::enable_shared_from_this<Connector> {
   using NewConnectionCallback =
       std::function<void(Socket socket, const InetAddress& local_address,
                          const InetAddress& peer_address)>;
-  using ErrorCallback = std::function<void(int error)>;
+  using ErrorCallback = cppkit::ErrorCallback;
 
   Connector(EventLoop* loop, const InetAddress& server_address);
   ~Connector();

@@ -60,16 +60,18 @@ TEST(CoroError, ChannelTryResults) {
   ThreadPoolRuntime runtime(1);
   Channel<int> channel(runtime, 1);
 
-  EXPECT_TRUE(channel.try_send_result(1).has_value());
-  auto full = channel.try_send_result(2);
+  EXPECT_TRUE(channel.try_send(1).has_value());
+  auto full = channel.try_send(2);
   EXPECT_FALSE(full.has_value());
   EXPECT_EQ(full.error().code(), make_error_code(errc::k_overflow));
 
-  auto first = channel.try_receive_result();
+  auto first = channel.try_receive();
   EXPECT_TRUE(first.has_value());
   EXPECT_TRUE(first->has_value());
   EXPECT_EQ(**first, 1);
-  EXPECT_EQ(channel.try_receive_result()->has_value(), false);
+  auto empty = channel.try_receive();
+  EXPECT_TRUE(empty.has_value());
+  EXPECT_FALSE(empty->has_value());
 }
 
 TEST(CoroError, ChannelCloseCarriesError) {
@@ -77,12 +79,12 @@ TEST(CoroError, ChannelCloseCarriesError) {
   Channel<int> channel(runtime);
   channel.close(Error(make_error_code(errc::k_closed), "stop requested"));
 
-  auto result = channel.try_receive_result();
+  auto result = channel.try_receive();
   EXPECT_FALSE(result.has_value());
   EXPECT_EQ(result.error().code(), make_error_code(errc::k_closed));
   EXPECT_EQ(result.error().context(), std::string("stop requested"));
 
-  auto send = channel.try_send_result(1);
+  auto send = channel.try_send(1);
   EXPECT_FALSE(send.has_value());
   EXPECT_EQ(send.error().code(), make_error_code(errc::k_closed));
 }

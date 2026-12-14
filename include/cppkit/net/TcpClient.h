@@ -46,11 +46,6 @@ class TcpClient {
   void set_write_complete_callback(WriteCompleteCallback callback) {
     write_complete_callback_ = std::move(callback);
   }
-  // Legacy raw error callback. Prefer set_error_handler(), which preserves
-  // error category and context.
-  void set_error_callback(std::function<void(int)> callback) {
-    error_callback_ = std::move(callback);
-  }
   void set_error_handler(ErrorCallback callback) {
     error_handler_ = std::move(callback);
   }
@@ -92,7 +87,6 @@ class TcpClient {
   ConnectionCallback connection_callback_;
   MessageCallback message_callback_;
   WriteCompleteCallback write_complete_callback_;
-  std::function<void(int)> error_callback_;
   ErrorCallback error_handler_;
   ConnectCallback connect_callback_;
 

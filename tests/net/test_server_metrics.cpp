@@ -53,7 +53,7 @@ void wait_until(const std::function<bool()>& predicate, const char* what,
 
 TEST(TcpServerMetrics, TracksConnectionsAndBytes) {
   EventLoopThread server_thread({}, "metrics-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   TcpServer server(server_loop, InetAddress("127.0.0.1", 0), "MetricsServer");
   server.set_message_callback(
@@ -63,7 +63,7 @@ TEST(TcpServerMetrics, TracksConnectionsAndBytes) {
   EXPECT_TRUE(server.start());
 
   EventLoopThread client_thread({}, "metrics-client");
-  EventLoop* client_loop = client_thread.start_loop();
+  EventLoop* client_loop = client_thread.start_loop().value();
 
   TcpClient client(client_loop, server.listen_address(), "MetricsClient");
   std::promise<void> connected;

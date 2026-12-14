@@ -32,23 +32,19 @@ class HttpClient {
   HttpClient(const HttpClient&) = delete;
   HttpClient& operator=(const HttpClient&) = delete;
 
-  HttpResponse get(std::string_view url, HttpHeaders headers = {});
-  HttpResponse post(std::string_view url, std::string body,
-                    std::string content_type = "text/plain", HttpHeaders headers = {});
+  // HTTP 4xx/5xx are successful results carrying the response status;
+  // transport, timeout, and parse failures are Error values.
+  Result<HttpResponse> get(std::string_view url, HttpHeaders headers = {});
+  Result<HttpResponse> post(std::string_view url, std::string body,
+                            std::string content_type = "text/plain",
+                            HttpHeaders headers = {});
 
-  HttpResponse request(Method method, std::string_view url, std::string body = {},
-                       HttpHeaders headers = {});
-
-  // Non-throwing variants. HTTP 4xx/5xx are successful results carrying the
-  // response status; transport, timeout, and parse failures are Error values.
-  Result<HttpResponse> try_get(std::string_view url, HttpHeaders headers = {});
-  Result<HttpResponse> try_post(std::string_view url, std::string body,
-                                std::string content_type = "text/plain",
-                                HttpHeaders headers = {});
-  Result<HttpResponse> try_request(Method method, std::string_view url,
-                                   std::string body = {}, HttpHeaders headers = {});
+  Result<HttpResponse> request(Method method, std::string_view url,
+                               std::string body = {}, HttpHeaders headers = {});
 
  private:
+  HttpResponse perform_request(Method method, std::string_view url,
+                               std::string body, HttpHeaders headers);
   HttpResponse perform(const HttpRequest& request, const net::InetAddress& address);
 
   net::socket_t acquire_connection(const std::string& key);

@@ -29,7 +29,7 @@ CoroClient::CoroClient(net::EventLoop* loop, const net::InetAddress& server_addr
       connection_->on_write_complete();
     }
   });
-  client_.set_error_callback([this](int error) { on_error(error); });
+  client_.set_error_handler([this](const Error& error) { on_error(error); });
 }
 
 CoroClient::~CoroClient() {
@@ -66,7 +66,7 @@ bool CoroClient::ConnectAwaiter::await_ready() const noexcept {
     waiter->mark_cancelled();
     return true;
   }
-  return self->connection_ != nullptr || self->connect_error_ != 0;
+  return self->connection_ != nullptr || static_cast<bool>(self->connect_error_);
 }
 
 bool CoroClient::ConnectAwaiter::await_suspend(std::coroutine_handle<> handle) {
@@ -74,7 +74,7 @@ bool CoroClient::ConnectAwaiter::await_suspend(std::coroutine_handle<> handle) {
 
   {
     std::lock_guard<std::mutex> lock(self->waiter_mutex_);
-    if (self->connection_ != nullptr || self->connect_error_ != 0) {
+    if (self->connection_ != nullptr || static_cast<bool>(self->connect_error_)) {
       return false;
     }
     if (self->connect_waiter_) {
@@ -110,7 +110,7 @@ Task<CoroConnection::Ptr> CoroClient::connect_impl(Ptr self, std::stop_token tok
   }
 
   self->connecting_ = true;
-  self->connect_error_ = 0;
+  self->connect_error_.clear();
   self->client_.connect();
 
   try {
@@ -121,8 +121,8 @@ Task<CoroConnection::Ptr> CoroClient::connect_impl(Ptr self, std::stop_token tok
   }
   self->connecting_ = false;
 
-  if (self->connect_error_ != 0) {
-    throw std::system_error(self->connect_error_, std::generic_category(), "CoroClient::connect");
+  if (self->connect_error_) {
+    throw std::system_error(self->connect_error_, "CoroClient::connect");
   }
   if (!self->connection_) {
     throw std::runtime_error("CoroClient::connect failed without a connection");
@@ -135,7 +135,7 @@ void CoroClient::disconnect() {
   {
     std::lock_guard<std::mutex> lock(waiter_mutex_);
     if (connecting_ && connect_waiter_) {
-      connect_error_ = ECANCELED;
+      connect_error_ = std::make_error_code(std::errc::operation_canceled);
       waiter = std::move(connect_waiter_);
       connect_waiter_.reset();
     }
@@ -167,7 +167,7 @@ void CoroClient::cancel_connect(const std::shared_ptr<coro::detail::Waiter>& wai
       return;
     }
     connect_waiter_.reset();
-    connect_error_ = ECANCELED;
+    connect_error_ = std::make_error_code(std::errc::operation_canceled);
   }
 
   waiter->mark_cancelled();
@@ -214,7 +214,7 @@ void CoroClient::on_connection(const net::TcpConnectionPtr& connection) {
   std::shared_ptr<coro::detail::Waiter> waiter;
   {
     std::lock_guard<std::mutex> lock(waiter_mutex_);
-    connect_error_ = sockets::connection_reset_error();
+    connect_error_ = sockets::make_error_code(sockets::connection_reset_error());
     waiter = std::move(connect_waiter_);
   }
   if (waiter) {
@@ -222,11 +222,11 @@ void CoroClient::on_connection(const net::TcpConnectionPtr& connection) {
   }
 }
 
-void CoroClient::on_error(int error) {
+void CoroClient::on_error(const Error& error) {
   std::shared_ptr<coro::detail::Waiter> waiter;
   {
     std::lock_guard<std::mutex> lock(waiter_mutex_);
-    connect_error_ = error;
+    connect_error_ = error.code();
     waiter = std::move(connect_waiter_);
   }
   if (waiter) {

@@ -242,11 +242,7 @@ void TcpConnection::handle_error() {
   handle_close();
 }
 
-void TcpConnection::send(std::string_view message) { (void)try_send(message); }
-
-void TcpConnection::send(const void* data, size_t len) { (void)try_send(data, len); }
-
-Status TcpConnection::try_send(std::string_view message) {
+Status TcpConnection::send(std::string_view message) {
   if (message.empty()) {
     return cppkit::ok();
   }
@@ -265,19 +261,17 @@ Status TcpConnection::try_send(std::string_view message) {
   return cppkit::ok();
 }
 
-Status TcpConnection::try_send(const void* data, size_t len) {
+Status TcpConnection::send(const void* data, size_t len) {
   if (len == 0) {
     return cppkit::ok();
   }
   if (data == nullptr) {
     return cppkit::fail(cppkit::errc::k_invalid_state, name_ + ": null send buffer");
   }
-  return try_send(std::string_view(static_cast<const char*>(data), len));
+  return send(std::string_view(static_cast<const char*>(data), len));
 }
 
-void TcpConnection::send(Buffer* buffer) { (void)try_send(buffer); }
-
-Status TcpConnection::try_send(Buffer* buffer) {
+Status TcpConnection::send(Buffer* buffer) {
   if (buffer == nullptr || buffer->readable_bytes() == 0) {
     return cppkit::ok();
   }
@@ -293,7 +287,7 @@ Status TcpConnection::try_send(Buffer* buffer) {
     return status;
   }
 
-  return try_send(buffer->retrieve_all_as_string());
+  return send(buffer->retrieve_all_as_string());
 }
 
 Status TcpConnection::send_in_loop(std::string_view message) {

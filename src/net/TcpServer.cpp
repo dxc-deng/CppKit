@@ -55,9 +55,7 @@ void TcpServer::set_thread_num(int num_threads) {
   thread_pool_->set_thread_num(num_threads);
 }
 
-bool TcpServer::start() { return static_cast<bool>(try_start()); }
-
-Status TcpServer::try_start() {
+Status TcpServer::start() {
   if (stopped_.load()) {
     return cppkit::fail(cppkit::errc::k_shutdown, name_ + " is stopped");
   }

@@ -181,9 +181,7 @@ WebSocketServer::~WebSocketServer() {
   server_.set_message_callback({});
 }
 
-bool WebSocketServer::start() { return static_cast<bool>(try_start()); }
-
-Status WebSocketServer::try_start() { return server_.try_start(); }
+Status WebSocketServer::start() { return server_.start(); }
 
 void WebSocketServer::stop() { server_.stop(); }
 
@@ -242,8 +240,10 @@ void WebSocketServer::on_message(const net::TcpConnectionPtr& connection,
     const ParseState result = state.http_parser.feed(buffer->view());
     buffer->retrieve_all();
     if (result == ParseState::k_error) {
-      send_handshake_error(connection, state.http_parser.error_status(),
-                           state.http_parser.error());
+      const ParseError* error = state.http_parser.parse_error();
+      send_handshake_error(connection, error != nullptr ? error->http_status : 400,
+                           error != nullptr ? error->detail
+                                            : std::string("malformed handshake"));
       return;
     }
     if (result == ParseState::k_need_more) {
@@ -302,7 +302,13 @@ void WebSocketServer::on_message(const net::TcpConnectionPtr& connection,
     if (!selected_protocol.empty()) {
       response.headers.set("Sec-WebSocket-Protocol", selected_protocol);
     }
-    connection->send(serialize(response));
+    auto wire = serialize(response);
+    if (!wire) {
+      report_error(wire.error());
+      connection->force_close();
+      return;
+    }
+    connection->send(*wire);
 
     state.ws = WebSocketConnection::Ptr(
         new WebSocketConnection(connection, request, std::move(selected_protocol)));
@@ -398,7 +404,13 @@ void WebSocketServer::send_handshake_error(const net::TcpConnectionPtr& connecti
     response.headers.set("Sec-WebSocket-Version", "13");
   }
   response.body = std::string(message) + "\n";
-  connection->send(serialize(response));
+  auto wire = serialize(response);
+  if (!wire) {
+    report_error(wire.error());
+    connection->force_close();
+    return;
+  }
+  connection->send(*wire);
   connection->shutdown();
 }
 

@@ -27,9 +27,7 @@ void HttpResponseStream::set_header(std::string name, std::string value) {
   }
 }
 
-void HttpResponseStream::start() { (void)try_start(); }
-
-Status HttpResponseStream::try_start() {
+Status HttpResponseStream::start() {
   std::lock_guard<std::mutex> lock(mutex_);
   return start_locked();
 }
@@ -51,7 +49,7 @@ Status HttpResponseStream::start_locked() {
   response.headers.set("Connection", "close");
   response.keep_alive = false;
 
-  auto wire = try_serialize(response);
+  auto wire = serialize(response);
   if (!wire) {
     finished_ = true;
     connection_->force_close();
@@ -61,9 +59,7 @@ Status HttpResponseStream::start_locked() {
   return send_locked(std::move(*wire));
 }
 
-void HttpResponseStream::write(std::string_view chunk) { (void)try_write(chunk); }
-
-Status HttpResponseStream::try_write(std::string_view chunk) {
+Status HttpResponseStream::write(std::string_view chunk) {
   if (head_) {
     return cppkit::ok();
   }
@@ -106,9 +102,7 @@ Status HttpResponseStream::try_write(std::string_view chunk) {
   return status;
 }
 
-void HttpResponseStream::finish() { (void)try_finish(); }
-
-Status HttpResponseStream::try_finish() {
+Status HttpResponseStream::finish() {
   std::lock_guard<std::mutex> lock(mutex_);
   if (finished_) {
     return cppkit::ok();
@@ -155,7 +149,7 @@ Status HttpResponseStream::send_locked(std::string data) {
   if (!connection_) {
     return cppkit::fail(cppkit::errc::k_closed, "response stream is detached");
   }
-  return connection_->try_send(data);
+  return connection_->send(data);
 }
 
 void HttpResponseStream::detach() {

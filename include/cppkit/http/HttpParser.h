@@ -44,8 +44,6 @@ class HttpParser {
   ParseState finish_eof();
 
   ParseState state() const noexcept { return state_; }
-  const std::string& error() const noexcept { return error_; }
-  int error_status() const noexcept { return error_status_; }
 
   // Structured error accessor; null when the parser is not in k_error state.
   const ParseError* parse_error() const noexcept {

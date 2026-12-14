@@ -23,23 +23,15 @@ class InetAddress {
 
   InetAddress(const sockaddr* address, socklen_t length) noexcept;
 
-  // Resolves host to an IPv4 or IPv6 address. Throws std::runtime_error on
-  // failure.
-  static InetAddress resolve(std::string_view host, uint16_t port);
+  // Resolves host to an IPv4 or IPv6 address. Failures use
+  // errc::k_resolution_failed and keep the resolver detail in Error::context().
+  static Result<InetAddress> resolve(std::string_view host, uint16_t port);
 
-  // Non-throwing resolution. Failures use errc::k_resolution_failed and keep
-  // the resolver detail in Error::context().
-  static Result<InetAddress> try_resolve(std::string_view host, uint16_t port);
-
-  // Runs resolve() on the supplied pool.
-  static std::future<InetAddress> resolve_async(ThreadPool& pool, std::string host,
-                                                uint16_t port);
-
-  // Non-throwing asynchronous variant. Pool shutdown is reported as
+  // Runs resolve() on the supplied pool. Pool shutdown is reported as
   // errc::k_shutdown in the returned future.
-  static std::future<Result<InetAddress>> try_resolve_async(ThreadPool& pool,
-                                                             std::string host,
-                                                             uint16_t port);
+  static std::future<Result<InetAddress>> resolve_async(ThreadPool& pool,
+                                                        std::string host,
+                                                        uint16_t port);
 
   const sockaddr* get_sock_addr() const noexcept {
     return reinterpret_cast<const sockaddr*>(&address_);

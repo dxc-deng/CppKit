@@ -54,8 +54,8 @@ int main(int argc, char* argv[]) {
     timeout.cancel();
     loop.quit();
   });
-  client.set_error_callback([&](int error) {
-    cppkit::log::error("connect failed, errno={}", error);
+  client.set_error_handler([&](const cppkit::Error& error) {
+    cppkit::log::error("connect failed: {}", error.message());
     loop.quit();
   });
 

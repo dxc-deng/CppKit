@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 
+using namespace cppkit;
 using namespace cppkit::http;
 
 TEST(HttpSerializer, RequestRoundTrip) {
@@ -19,7 +20,7 @@ TEST(HttpSerializer, RequestRoundTrip) {
   request.body = "payload";
   request.keep_alive = false;
 
-  const std::string wire = serialize(request);
+  const std::string wire = serialize(request).value();
   EXPECT_TRUE(wire.find("Content-Length: 7\r\n") != std::string::npos);
 
   HttpParser parser(HttpParser::Mode::k_request);
@@ -39,7 +40,7 @@ TEST(HttpSerializer, ResponseRoundTrip) {
   response.body = "{\"ok\":true}";
   response.keep_alive = true;
 
-  const std::string wire = serialize(response);
+  const std::string wire = serialize(response).value();
   HttpParser parser(HttpParser::Mode::k_response);
   EXPECT_TRUE(parser.feed(wire) == ParseState::k_complete);
 
@@ -54,7 +55,7 @@ TEST(HttpSerializer, HeadResponseOmitsBody) {
   response.status = 200;
   response.body = "hello";
 
-  const std::string wire = serialize(response, false);
+  const std::string wire = serialize(response, false).value();
   EXPECT_TRUE(wire.find("Content-Length: 5\r\n") != std::string::npos);
   EXPECT_TRUE(wire.size() < 5 || wire.substr(wire.size() - 5) != "hello");
 
@@ -69,11 +70,7 @@ TEST(HttpSerializer, RejectsHeaderInjection) {
   HttpRequest request;
   request.headers.set("X-Test", "value\r\nInjected: 1");
 
-  bool threw = false;
-  try {
-    (void)serialize(request);
-  } catch (const std::invalid_argument&) {
-    threw = true;
-  }
-  EXPECT_TRUE(threw);
+  auto wire = serialize(request);
+  EXPECT_FALSE(wire.has_value());
+  EXPECT_EQ(wire.error().code(), make_error_code(errc::k_protocol));
 }

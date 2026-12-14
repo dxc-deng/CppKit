@@ -60,13 +60,18 @@ TEST(CoroPrimitives, BoundedChannelTryOperations) {
 
   auto first = channel.try_receive();
   EXPECT_TRUE(first.has_value());
-  EXPECT_EQ(*first, 1);
+  EXPECT_TRUE(first->has_value());
+  EXPECT_EQ(**first, 1);
   EXPECT_EQ(channel.size(), std::size_t{1});
 
   auto second = channel.try_receive();
   EXPECT_TRUE(second.has_value());
-  EXPECT_EQ(*second, 2);
-  EXPECT_FALSE(channel.try_receive().has_value());
+  EXPECT_TRUE(second->has_value());
+  EXPECT_EQ(**second, 2);
+
+  auto empty = channel.try_receive();
+  EXPECT_TRUE(empty.has_value());
+  EXPECT_FALSE(empty->has_value());
 }
 
 TEST(CoroPrimitives, UnboundedChannelTryOperations) {
@@ -82,7 +87,8 @@ TEST(CoroPrimitives, UnboundedChannelTryOperations) {
   for (int i = 0; i < 64; ++i) {
     auto value = channel.try_receive();
     EXPECT_TRUE(value.has_value());
-    EXPECT_EQ(*value, i);
+    EXPECT_TRUE(value->has_value());
+    EXPECT_EQ(**value, i);
   }
   EXPECT_TRUE(channel.empty());
 }
@@ -92,36 +98,25 @@ TEST(CoroPrimitives, ClosedChannelTryOperationsThrow) {
   Channel<int> channel(runtime, 1);
   channel.close();
 
-  bool send_threw = false;
-  try {
-    (void)channel.try_send(1);
-  } catch (const ChannelClosed&) {
-    send_threw = true;
-  }
-  EXPECT_TRUE(send_threw);
+  auto send = channel.try_send(1);
+  EXPECT_FALSE(send.has_value());
+  EXPECT_EQ(send.error().code(), cppkit::make_error_code(cppkit::errc::k_closed));
 
-  bool receive_threw = false;
-  try {
-    (void)channel.try_receive();
-  } catch (const ChannelClosed&) {
-    receive_threw = true;
-  }
-  EXPECT_TRUE(receive_threw);
+  auto receive = channel.try_receive();
+  EXPECT_FALSE(receive.has_value());
+  EXPECT_EQ(receive.error().code(), cppkit::make_error_code(cppkit::errc::k_closed));
 }
 
 TEST(CoroPrimitives, ChannelCloseReasonPropagates) {
   ThreadPoolRuntime runtime(1);
   Channel<int> channel(runtime, 1);
-  channel.close(std::make_exception_ptr(std::runtime_error("custom close")));
+  channel.close(cppkit::Error(cppkit::make_error_code(cppkit::errc::k_closed),
+                             "custom close"));
 
-  bool threw = false;
-  try {
-    (void)channel.try_receive();
-  } catch (const std::runtime_error& ex) {
-    threw = true;
-    EXPECT_EQ(std::string(ex.what()), std::string("custom close"));
-  }
-  EXPECT_TRUE(threw);
+  auto result = channel.try_receive();
+  EXPECT_FALSE(result.has_value());
+  EXPECT_EQ(result.error().code(), cppkit::make_error_code(cppkit::errc::k_closed));
+  EXPECT_EQ(result.error().context(), std::string("custom close"));
 }
 
 TEST(CoroPrimitives, MoveOnlyChannelTryOperations) {
@@ -133,6 +128,7 @@ TEST(CoroPrimitives, MoveOnlyChannelTryOperations) {
 
   auto value = channel.try_receive();
   EXPECT_TRUE(value.has_value());
-  EXPECT_TRUE(value->get() != nullptr);
-  EXPECT_EQ(**value, 7);
+  EXPECT_TRUE(value->has_value());
+  EXPECT_TRUE((*value)->get() != nullptr);
+  EXPECT_EQ(***value, 7);
 }

@@ -64,7 +64,7 @@ InetAddress::InetAddress(const sockaddr* address, socklen_t length) noexcept {
   }
 }
 
-Result<InetAddress> InetAddress::try_resolve(std::string_view host, uint16_t port) {
+Result<InetAddress> InetAddress::resolve(std::string_view host, uint16_t port) {
   sockets::ensure_winsock();
 
   const std::string host_string(host);
@@ -85,33 +85,18 @@ Result<InetAddress> InetAddress::try_resolve(std::string_view host, uint16_t por
   return resolved;
 }
 
-InetAddress InetAddress::resolve(std::string_view host, uint16_t port) {
-  auto result = try_resolve(host, port);
-  if (!result) {
-    throw std::runtime_error(result.error().message());
-  }
-  return std::move(*result);
-}
-
-std::future<InetAddress> InetAddress::resolve_async(ThreadPool& pool, std::string host,
-                                                    uint16_t port) {
-  return pool.submit([host = std::move(host), port]() mutable {
+std::future<Result<InetAddress>> InetAddress::resolve_async(ThreadPool& pool,
+                                                            std::string host,
+                                                            uint16_t port) {
+  auto submitted = pool.submit([host = std::move(host), port]() mutable {
     return resolve(host, port);
   });
-}
-
-std::future<Result<InetAddress>> InetAddress::try_resolve_async(ThreadPool& pool,
-                                                                std::string host,
-                                                                uint16_t port) {
-  try {
-    return pool.submit([host = std::move(host), port]() mutable {
-      return try_resolve(host, port);
-    });
-  } catch (const std::exception& error) {
+  if (!submitted) {
     std::promise<Result<InetAddress>> promise;
-    promise.set_value(cppkit::fail(cppkit::errc::k_shutdown, error.what()));
+    promise.set_value(std::unexpected(submitted.error()));
     return promise.get_future();
   }
+  return std::move(*submitted);
 }
 
 uint16_t InetAddress::port() const noexcept {

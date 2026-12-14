@@ -176,7 +176,7 @@ TEST(Coro, ExceptionPropagation) {
 
 TEST(Coro, EchoServer) {
   EventLoopThread server_thread({}, "coro-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   auto server =
       std::make_unique<CoroServer>(server_loop, InetAddress("127.0.0.1", 0), "CoroEchoServer");
@@ -194,7 +194,7 @@ TEST(Coro, EchoServer) {
   const InetAddress server_address = server->listen_address();
 
   EventLoopThread client_thread({}, "coro-client");
-  EventLoop* client_loop = client_thread.start_loop();
+  EventLoop* client_loop = client_thread.start_loop().value();
 
   const std::string payload = "hello coroutine";
   const std::string expected = payload + payload + payload;

@@ -22,10 +22,13 @@ int main() {
 
   cppkit::ThreadPool pool(2);
   auto pool_result = pool.submit([](int value) { return value * 2; }, 21);
+  if (!pool_result) {
+    return 1;
+  }
 
   cppkit::coro::ThreadPoolRuntime runtime(2);
   const int coro_value = cppkit::coro::sync_wait(runtime, answer());
-  const int thread_value = pool_result.get();
+  const int thread_value = pool_result->get();
   pool.shutdown();
 
   logger->info("CppKit package consumer OK (version {}, coro {}, thread {})",

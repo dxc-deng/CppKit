@@ -126,23 +126,35 @@ int main() {
   cppkit::ThreadPool pool(options);
 
   auto future = pool.submit([](int value) { return value * 2; }, 21);
-  int result = future.get();  // 42
+  if (!future) {
+    return 1;  // rejected or pool already shut down
+  }
+  int result = future->get();  // 42
 
-  pool.post([] { /* run on a worker thread */ });
+  auto posted = pool.post([] { /* run on a worker thread */ });
+  if (!posted) {
+    // k_shutdown, k_rejected, or k_overflow
+  }
   pool.wait_idle();
   pool.shutdown(true);  // drain queued tasks
 }
 ```
 
-`shutdown(false)` discards queued tasks. `submit` propagates exceptions through
-the returned future. See [examples/thread_pool.cpp](examples/thread_pool.cpp).
+`shutdown(false)` discards queued tasks. Submission failures are returned as
+`Error`; exceptions thrown by the task itself stay in the returned future. See
+[examples/thread_pool.cpp](examples/thread_pool.cpp).
 
 The pool can grow or shrink at runtime and exposes metrics:
 
 ```cpp
 pool.set_thread_count(8);
 
-auto [future, id] = pool.submit_cancellable([] { return compute(); });
+auto submitted = pool.submit_cancellable([] { return compute(); });
+if (!submitted) {
+  return;  // rejected or pool already shut down
+}
+auto future = std::move(submitted->first);
+const std::uint64_t id = submitted->second;
 if (!pool.cancel(id)) {
   // already running
 }
@@ -157,10 +169,15 @@ prioritized, delayed, or scheduled with a future:
 ```cpp
 pool.post(high_priority_task, cppkit::ThreadPool::Priority::k_high);
 
-const auto timer_id = pool.schedule_after(100ms, [] { /* ... */ });
-pool.cancel_timer(timer_id);
+auto timer_id = pool.schedule_after(100ms, [] { /* ... */ });
+if (timer_id) {
+  pool.cancel_timer(*timer_id);
+}
 
-auto future = pool.submit_after(250ms, [] { return 42; });
+auto delayed = pool.submit_after(250ms, [] { return 42; });
+if (delayed) {
+  int value = delayed->get();
+}
 ```
 
 `Options::queue_policy` can be `k_fifo` (default) or `k_lifo`.
@@ -225,11 +242,20 @@ connection. `read_timeout` starts when the first byte of a partially received
 request arrives and is canceled once the application consumes all input.
 
 `InetAddress` accepts IPv4 and IPv6 literals, and `resolve()` uses
-`getaddrinfo` with `AF_UNSPEC`. Name resolution can run on a thread pool:
+`getaddrinfo` with `AF_UNSPEC`, returning `Result<InetAddress>`. Name resolution
+can run on a thread pool:
 
 ```cpp
 cppkit::net::InetAddress v6("::1", 9000);
-auto resolved = cppkit::net::InetAddress::resolve_async(pool, "example.com", 80);
+
+auto pending = cppkit::net::InetAddress::resolve_async(pool, "example.com", 80);
+auto resolved = pending.get();
+if (resolved) {
+  cppkit::net::TcpClient client(&loop, *resolved, "Client");
+  client.connect([](cppkit::Status status) {
+    // status reports the async connect result
+  });
+}
 ```
 
 `TcpServer::metrics()` reports accepted/closed/active connections, bytes
@@ -240,10 +266,14 @@ UDP and Unix domain sockets are available as low-level primitives:
 ```cpp
 cppkit::net::UdpSocket udp;
 udp.bind(cppkit::net::InetAddress("127.0.0.1", 9000));
-udp.send_to("ping", cppkit::net::InetAddress("127.0.0.1", 9001));
+auto sent = udp.send_to("ping", cppkit::net::InetAddress("127.0.0.1", 9001));
+
 char buffer[64];
 cppkit::net::InetAddress peer;
-const auto n = udp.receive_from(buffer, sizeof(buffer), &peer);
+auto received = udp.receive_from(buffer, sizeof(buffer), &peer);
+if (received && *received) {
+  std::string_view datagram(buffer, **received);
+}
 
 cppkit::net::UnixSocket unix_socket;
 unix_socket.bind(cppkit::net::UnixAddress("/tmp/cppkit.sock"));
@@ -319,13 +349,22 @@ server.set_message_handler(
       connection->send_text(message.data);
     });
 
-server.start();
+if (!server.start()) {
+  return 1;
+}
 
 // Client:
 cppkit::http::WebSocketClient client;
-client.connect("ws://127.0.0.1:8090/ws");
-client.send_text("hello");
-auto message = client.receive();
+if (!client.connect("ws://127.0.0.1:8090/ws")) {
+  return 1;
+}
+if (!client.send_text("hello")) {
+  return 1;
+}
+auto message = client.receive();  // Result<optional<WebSocketMessage>>
+if (message && *message) {
+  use((*message)->data);
+}
 ```
 
 Supported: masking, fragmentation, ping/pong, close handshake, text/binary
@@ -515,15 +554,15 @@ strand.post([] { /* serialized with other strand work */ });
 
 ## Error handling
 
-New fallible APIs return `cppkit::Result<T>` / `cppkit::Status`; `cppkit::Error`
-carries a `std::error_code` plus optional context. Exceptions are reserved for
-programmer errors and coroutine control flow. Legacy throwing APIs remain for
-compatibility, while `try_*` variants, structured parser errors, and error
-callbacks are the preferred interface. See
+Recoverable runtime failures are returned as `cppkit::Result<T>` /
+`cppkit::Status`; `cppkit::Error` carries a `std::error_code` plus optional
+context. Exceptions are reserved for programmer errors and coroutine control
+flow. Legacy throwing variants have been removed; the public I/O and scheduling
+API is Result-first, with structured parser errors and error callbacks. See
 [docs/error-model.md](docs/error-model.md) for the detailed model.
 
 ```cpp
-auto response = client.try_get(url);
+auto response = client.get(url);
 if (!response) {
   if (response.error().code() == cppkit::errc::k_timeout) {
     // deadline expired

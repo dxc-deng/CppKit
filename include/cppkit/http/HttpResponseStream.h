@@ -23,14 +23,10 @@ class HttpResponseStream : public std::enable_shared_from_this<HttpResponseStrea
   void set_status(int status);
   void set_header(std::string name, std::string value);
 
-  void start();
-  void write(std::string_view chunk);
-  void finish();
+  Status start();
+  Status write(std::string_view chunk);
+  Status finish();
   void close();
-
-  Status try_start();
-  Status try_write(std::string_view chunk);
-  Status try_finish();
 
   bool active() const;
   bool started() const;

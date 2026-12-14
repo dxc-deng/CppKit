@@ -50,8 +50,7 @@ class HttpServer {
   void set_handler(Handler handler) { fallback_ = std::move(handler); }
   void set_error_handler(ErrorCallback callback) { error_handler_ = std::move(callback); }
 
-  bool start();
-  Status try_start();
+  Status start();
   void stop();
   bool running() const { return server_.running(); }
 

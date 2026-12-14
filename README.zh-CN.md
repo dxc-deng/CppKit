@@ -124,23 +124,35 @@ int main() {
   cppkit::ThreadPool pool(options);
 
   auto future = pool.submit([](int value) { return value * 2; }, 21);
-  int result = future.get();  // 42
+  if (!future) {
+    return 1;  // 被拒绝或线程池已停止
+  }
+  int result = future->get();  // 42
 
-  pool.post([] { /* 在 worker 线程执行 */ });
+  auto posted = pool.post([] { /* 在 worker 线程执行 */ });
+  if (!posted) {
+    // k_shutdown、k_rejected 或 k_overflow
+  }
   pool.wait_idle();
   pool.shutdown(true);  // 排空队列中的任务
 }
 ```
 
-`shutdown(false)` 会丢弃队列中的任务。`submit` 会通过返回的 future 传播异常。
-完整示例见 [examples/thread_pool.cpp](examples/thread_pool.cpp)。
+`shutdown(false)` 会丢弃队列中的任务。提交失败通过 `Error` 返回；任务自身抛出的
+异常仍由返回的 future 携带。完整示例见
+[examples/thread_pool.cpp](examples/thread_pool.cpp)。
 
 线程池支持运行时扩缩容并暴露指标：
 
 ```cpp
 pool.set_thread_count(8);
 
-auto [future, id] = pool.submit_cancellable([] { return compute(); });
+auto submitted = pool.submit_cancellable([] { return compute(); });
+if (!submitted) {
+  return;  // 被拒绝或线程池已停止
+}
+auto future = std::move(submitted->first);
+const std::uint64_t id = submitted->second;
 if (!pool.cancel(id)) {
   // 任务已经开始执行
 }
@@ -155,10 +167,15 @@ const cppkit::ThreadPoolMetrics metrics = pool.metrics();
 ```cpp
 pool.post(high_priority_task, cppkit::ThreadPool::Priority::k_high);
 
-const auto timer_id = pool.schedule_after(100ms, [] { /* ... */ });
-pool.cancel_timer(timer_id);
+auto timer_id = pool.schedule_after(100ms, [] { /* ... */ });
+if (timer_id) {
+  pool.cancel_timer(*timer_id);
+}
 
-auto future = pool.submit_after(250ms, [] { return 42; });
+auto delayed = pool.submit_after(250ms, [] { return 42; });
+if (delayed) {
+  int value = delayed->get();
+}
 ```
 
 `Options::queue_policy` 可选 `k_fifo`（默认）或 `k_lifo`。
@@ -222,11 +239,19 @@ server.set_low_water_mark_callback(
 一个请求的首字节开始计时，应用把输入缓冲消费完后取消。
 
 `InetAddress` 支持 IPv4 和 IPv6 字面量，`resolve()` 使用 `AF_UNSPEC` 的
-`getaddrinfo`。域名解析可以放到线程池：
+`getaddrinfo`，返回 `Result<InetAddress>`。域名解析可以放到线程池：
 
 ```cpp
 cppkit::net::InetAddress v6("::1", 9000);
-auto resolved = cppkit::net::InetAddress::resolve_async(pool, "example.com", 80);
+
+auto pending = cppkit::net::InetAddress::resolve_async(pool, "example.com", 80);
+auto resolved = pending.get();
+if (resolved) {
+  cppkit::net::TcpClient client(&loop, *resolved, "Client");
+  client.connect([](cppkit::Status status) {
+    // status 报告异步连接结果
+  });
+}
 ```
 
 `TcpServer::metrics()` 提供 accept/关闭/活跃连接数、收发字节数和事件循环中
@@ -237,10 +262,14 @@ UDP 与 Unix domain socket 作为底层原语提供：
 ```cpp
 cppkit::net::UdpSocket udp;
 udp.bind(cppkit::net::InetAddress("127.0.0.1", 9000));
-udp.send_to("ping", cppkit::net::InetAddress("127.0.0.1", 9001));
+auto sent = udp.send_to("ping", cppkit::net::InetAddress("127.0.0.1", 9001));
+
 char buffer[64];
 cppkit::net::InetAddress peer;
-const auto n = udp.receive_from(buffer, sizeof(buffer), &peer);
+auto received = udp.receive_from(buffer, sizeof(buffer), &peer);
+if (received && *received) {
+  std::string_view datagram(buffer, **received);
+}
 
 cppkit::net::UnixSocket unix_socket;
 unix_socket.bind(cppkit::net::UnixAddress("/tmp/cppkit.sock"));
@@ -315,13 +344,22 @@ server.set_message_handler(
       connection->send_text(message.data);
     });
 
-server.start();
+if (!server.start()) {
+  return 1;
+}
 
-// 客户端：
+// Client:
 cppkit::http::WebSocketClient client;
-client.connect("ws://127.0.0.1:8090/ws");
-client.send_text("hello");
-auto message = client.receive();
+if (!client.connect("ws://127.0.0.1:8090/ws")) {
+  return 1;
+}
+if (!client.send_text("hello")) {
+  return 1;
+}
+auto message = client.receive();  // Result<optional<WebSocketMessage>>
+if (message && *message) {
+  use((*message)->data);
+}
 ```
 
 支持：masking、分片、ping/pong、close 握手、text/binary、UTF-8 与 close code
@@ -502,13 +540,13 @@ strand.post([] { /* 与同一 Strand 的其他任务串行 */ });
 
 ## 错误处理
 
-新的可恢复 API 返回 `cppkit::Result<T>` / `cppkit::Status`；`cppkit::Error` 同时
-保留 `std::error_code` 和可选上下文。异常只用于程序员错误和协程控制流。旧抛异常
-接口继续兼容，新代码优先使用 `try_*`、结构化解析错误和错误回调。完整规则见
-[docs/error-model.md](docs/error-model.md)。
+可恢复的运行失败统一通过 `cppkit::Result<T>` / `cppkit::Status` 返回；
+`cppkit::Error` 同时保留 `std::error_code` 和可选上下文。异常只用于程序员错误和协程控制流。
+旧抛异常接口已移除；公开的 I/O 与调度接口采用 Result-first，并配合结构化解析
+错误和错误回调。完整规则见 [docs/error-model.md](docs/error-model.md)。
 
 ```cpp
-auto response = client.try_get(url);
+auto response = client.get(url);
 if (!response) {
   if (response.error().code() == cppkit::errc::k_timeout) {
     // 超时

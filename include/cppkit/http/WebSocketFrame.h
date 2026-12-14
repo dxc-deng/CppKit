@@ -53,7 +53,6 @@ class WebSocketFrameParser {
   Result feed(std::string_view data);
 
   Result state() const noexcept { return state_; }
-  const std::string& error() const noexcept { return error_; }
   const WebSocketParseError* parse_error() const noexcept {
     return state_ == Result::k_error ? &parse_error_ : nullptr;
   }

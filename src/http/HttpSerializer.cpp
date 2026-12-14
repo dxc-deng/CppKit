@@ -29,7 +29,7 @@ bool body_forbidden(int status) {
 
 }  // namespace
 
-std::string serialize(const HttpRequest& request) {
+std::string serialize_impl(const HttpRequest& request) {
   std::string output;
   output.reserve(256 + request.body.size());
 
@@ -65,7 +65,7 @@ std::string serialize(const HttpRequest& request) {
   return output;
 }
 
-std::string serialize(const HttpResponse& response, bool include_body) {
+std::string serialize_impl(const HttpResponse& response, bool include_body) {
   std::string output;
   output.reserve(256 + response.body.size());
 
@@ -101,9 +101,9 @@ std::string serialize(const HttpResponse& response, bool include_body) {
   return output;
 }
 
-Result<std::string> try_serialize(const HttpRequest& request) {
+Result<std::string> serialize(const HttpRequest& request) {
   try {
-    return serialize(request);
+    return serialize_impl(request);
   } catch (const std::invalid_argument& error) {
     return cppkit::fail(cppkit::errc::k_protocol, error.what());
   } catch (const std::exception& error) {
@@ -111,9 +111,9 @@ Result<std::string> try_serialize(const HttpRequest& request) {
   }
 }
 
-Result<std::string> try_serialize(const HttpResponse& response, bool include_body) {
+Result<std::string> serialize(const HttpResponse& response, bool include_body) {
   try {
-    return serialize(response, include_body);
+    return serialize_impl(response, include_body);
   } catch (const std::invalid_argument& error) {
     return cppkit::fail(cppkit::errc::k_protocol, error.what());
   } catch (const std::exception& error) {

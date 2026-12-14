@@ -87,7 +87,11 @@ WsUrl parse_ws_url(std::string_view url) {
   }
 
   WsUrl parsed;
-  parsed.address = net::InetAddress::resolve(host, port);
+  auto resolved = net::InetAddress::resolve(host, port);
+  if (!resolved) {
+    throw std::system_error(resolved.error().code(), resolved.error().message());
+  }
+  parsed.address = std::move(*resolved);
   parsed.host_header = host.find(':') != std::string::npos ? "[" + host + "]" : host;
   if (port != 80) {
     parsed.host_header += ":" + std::to_string(port);
@@ -184,7 +188,7 @@ WebSocketClient::WebSocketClient(WebSocketClientOptions options)
 
 WebSocketClient::~WebSocketClient() { close_socket(); }
 
-void WebSocketClient::connect(std::string_view url) {
+void WebSocketClient::connect_impl(std::string_view url) {
   close_socket();
   connected_ = false;
 
@@ -241,7 +245,12 @@ void WebSocketClient::connect(std::string_view url) {
   request.keep_alive = true;
 
   const auto write_deadline = std::chrono::steady_clock::now() + options_.read_timeout;
-  send_all(fd_, serialize(request), write_deadline);
+  auto handshake = serialize(request);
+  if (!handshake) {
+    close_socket();
+    throw std::system_error(handshake.error().code(), handshake.error().message());
+  }
+  send_all(fd_, *handshake, write_deadline);
 
   HttpParser response_parser(
       HttpParser::Mode::k_response,
@@ -259,9 +268,11 @@ void WebSocketClient::connect(std::string_view url) {
       }
       if (state == ParseState::k_error) {
         close_socket();
+        const ParseError* parse_error = response_parser.parse_error();
         throw std::system_error(
             cppkit::make_error_code(cppkit::errc::k_protocol),
-            "WebSocket handshake parse error: " + response_parser.error());
+            "WebSocket handshake parse error: " +
+                (parse_error != nullptr ? parse_error->detail : std::string()));
       }
       continue;
     }
@@ -312,8 +323,13 @@ void WebSocketClient::connect(std::string_view url) {
   if (!leftover.empty() &&
       parser_.feed(leftover) == WebSocketFrameParser::Result::k_error) {
     close_socket();
-    throw std::system_error(cppkit::make_error_code(cppkit::errc::k_protocol),
-                              "WebSocket frame parse error: " + parser_.error());
+    {
+        const WebSocketParseError* parse_error = parser_.parse_error();
+        throw std::system_error(
+            cppkit::make_error_code(cppkit::errc::k_protocol),
+            "WebSocket frame parse error: " +
+                (parse_error != nullptr ? parse_error->detail : std::string()));
+      }
   }
 
   connected_ = true;
@@ -327,19 +343,19 @@ void WebSocketClient::send_frame(WebSocketOpcode opcode, std::string_view payloa
   send_all(fd_, websocket_encode_frame(opcode, payload, true, true), deadline);
 }
 
-void WebSocketClient::send_text(std::string_view text) {
+void WebSocketClient::send_text_impl(std::string_view text) {
   send_frame(WebSocketOpcode::k_text, text);
 }
 
-void WebSocketClient::send_binary(std::string_view data) {
+void WebSocketClient::send_binary_impl(std::string_view data) {
   send_frame(WebSocketOpcode::k_binary, data);
 }
 
-void WebSocketClient::ping(std::string_view payload) {
+void WebSocketClient::ping_impl(std::string_view payload) {
   send_frame(WebSocketOpcode::k_ping, payload);
 }
 
-std::optional<WebSocketMessage> WebSocketClient::receive() {
+std::optional<WebSocketMessage> WebSocketClient::receive_impl() {
   const auto deadline = std::chrono::steady_clock::now() + options_.read_timeout;
   char buffer[64 * 1024];
 
@@ -375,8 +391,13 @@ std::optional<WebSocketMessage> WebSocketClient::receive() {
       if (parser_.feed(std::string_view(buffer, static_cast<std::size_t>(n))) ==
           WebSocketFrameParser::Result::k_error) {
         close_socket();
-        throw std::system_error(cppkit::make_error_code(cppkit::errc::k_protocol),
-                              "WebSocket frame parse error: " + parser_.error());
+        {
+        const WebSocketParseError* parse_error = parser_.parse_error();
+        throw std::system_error(
+            cppkit::make_error_code(cppkit::errc::k_protocol),
+            "WebSocket frame parse error: " +
+                (parse_error != nullptr ? parse_error->detail : std::string()));
+      }
       }
       continue;
     }
@@ -395,9 +416,9 @@ std::optional<WebSocketMessage> WebSocketClient::receive() {
   }
 }
 
-Status WebSocketClient::try_connect(std::string_view url) {
+Status WebSocketClient::connect(std::string_view url) {
   try {
-    connect(url);
+    connect_impl(url);
     return cppkit::ok();
   } catch (const std::system_error& error) {
     return cppkit::fail(error.code(), error.what());
@@ -408,13 +429,13 @@ Status WebSocketClient::try_connect(std::string_view url) {
   }
 }
 
-Status WebSocketClient::try_send_text(std::string_view text) {
+Status WebSocketClient::send_text(std::string_view text) {
   if (!connected_) {
     return cppkit::fail(cppkit::errc::k_not_connected,
                         "WebSocket client is not connected");
   }
   try {
-    send_text(text);
+    send_text_impl(text);
     return cppkit::ok();
   } catch (const std::system_error& error) {
     return cppkit::fail(error.code(), error.what());
@@ -423,13 +444,13 @@ Status WebSocketClient::try_send_text(std::string_view text) {
   }
 }
 
-Status WebSocketClient::try_send_binary(std::string_view data) {
+Status WebSocketClient::send_binary(std::string_view data) {
   if (!connected_) {
     return cppkit::fail(cppkit::errc::k_not_connected,
                         "WebSocket client is not connected");
   }
   try {
-    send_binary(data);
+    send_binary_impl(data);
     return cppkit::ok();
   } catch (const std::system_error& error) {
     return cppkit::fail(error.code(), error.what());
@@ -438,13 +459,13 @@ Status WebSocketClient::try_send_binary(std::string_view data) {
   }
 }
 
-Status WebSocketClient::try_ping(std::string_view payload) {
+Status WebSocketClient::ping(std::string_view payload) {
   if (!connected_) {
     return cppkit::fail(cppkit::errc::k_not_connected,
                         "WebSocket client is not connected");
   }
   try {
-    ping(payload);
+    ping_impl(payload);
     return cppkit::ok();
   } catch (const std::system_error& error) {
     return cppkit::fail(error.code(), error.what());
@@ -453,13 +474,13 @@ Status WebSocketClient::try_ping(std::string_view payload) {
   }
 }
 
-Result<std::optional<WebSocketMessage>> WebSocketClient::try_receive() {
+Result<std::optional<WebSocketMessage>> WebSocketClient::receive() {
   if (!connected_) {
     return cppkit::fail(cppkit::errc::k_not_connected,
                         "WebSocket client is not connected");
   }
   try {
-    return receive();
+    return receive_impl();
   } catch (const std::system_error& error) {
     return cppkit::fail(error.code(), error.what());
   } catch (const std::exception& error) {

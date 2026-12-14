@@ -45,7 +45,7 @@ void wait_until(const std::function<bool()>& predicate, const char* what) {
 
 TEST(TcpServerLifecycle, StopClosesLiveConnections) {
   EventLoopThread server_thread({}, "lifecycle-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   TcpServer::Options options;
   options.thread_num = 2;
@@ -66,7 +66,7 @@ TEST(TcpServerLifecycle, StopClosesLiveConnections) {
   EXPECT_TRUE(server.running());
 
   EventLoopThread client_thread({}, "lifecycle-client");
-  EventLoop* client_loop = client_thread.start_loop();
+  EventLoop* client_loop = client_thread.start_loop().value();
 
   auto client =
       std::make_unique<TcpClient>(client_loop, server.listen_address(), "LifecycleClient");
@@ -108,7 +108,7 @@ TEST(TcpServerLifecycle, StopClosesLiveConnections) {
 
 TEST(TcpServerLifecycle, StopWithoutStartIsSafe) {
   EventLoopThread loop_thread({}, "idle-server");
-  EventLoop* loop = loop_thread.start_loop();
+  EventLoop* loop = loop_thread.start_loop().value();
 
   TcpServer server(loop, InetAddress("127.0.0.1", 0), "IdleServer");
 
@@ -124,10 +124,10 @@ TEST(TcpServerLifecycle, StopWithoutStartIsSafe) {
 
 TEST(TcpServerLifecycle, DestructorStopsLiveServer) {
   EventLoopThread server_thread({}, "dtor-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   EventLoopThread client_thread({}, "dtor-client");
-  EventLoop* client_loop = client_thread.start_loop();
+  EventLoop* client_loop = client_thread.start_loop().value();
 
   std::atomic<int> client_down{0};
   std::unique_ptr<TcpClient> client;
@@ -164,7 +164,7 @@ TEST(TcpServerLifecycle, DestructorStopsLiveServer) {
 
 TEST(CoroServerLifecycle, StopClosesLiveHandlers) {
   EventLoopThread server_thread({}, "coro-lifecycle-server");
-  EventLoop* server_loop = server_thread.start_loop();
+  EventLoop* server_loop = server_thread.start_loop().value();
 
   CoroServer server(server_loop, InetAddress("127.0.0.1", 0), "CoroLifecycleServer");
   std::atomic<bool> handler_done{false};
@@ -183,7 +183,7 @@ TEST(CoroServerLifecycle, StopClosesLiveHandlers) {
   server.start();
 
   EventLoopThread client_thread({}, "coro-lifecycle-client");
-  EventLoop* client_loop = client_thread.start_loop();
+  EventLoop* client_loop = client_thread.start_loop().value();
 
   auto client = std::make_unique<TcpClient>(client_loop, server.listen_address(),
                                             "CoroLifecycleClient");

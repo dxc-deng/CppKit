@@ -36,7 +36,7 @@ void EventLoopThreadPool::start(ThreadInitCallback callback) {
 
   for (int i = 0; i < num_threads_; ++i) {
     auto thread = std::make_unique<EventLoopThread>(callback, name_ + std::to_string(i));
-    loops_.push_back(thread->start_loop());
+    loops_.push_back(thread->start_loop().value());
     threads_.push_back(std::move(thread));
   }
 }

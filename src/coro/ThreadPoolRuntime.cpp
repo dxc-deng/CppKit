@@ -100,7 +100,7 @@ bool ThreadPoolRuntime::post(Functor functor) {
   return impl_->pool.post([this, functor = std::move(functor)]() mutable {
     ScopedRuntime scope(this);
     functor();
-  });
+  }).has_value();
 }
 
 TimerHandle ThreadPoolRuntime::schedule_after(std::chrono::milliseconds delay, Functor functor) {

@@ -73,7 +73,7 @@ class CoroClient : public std::enable_shared_from_this<CoroClient> {
   void remove_connect_waiter(const std::shared_ptr<coro::detail::Waiter>& waiter);
 
   void on_connection(const net::TcpConnectionPtr& connection);
-  void on_error(int error);
+  void on_error(const Error& error);
 
   net::EventLoop* loop_;
   std::string name_;
@@ -82,7 +82,7 @@ class CoroClient : public std::enable_shared_from_this<CoroClient> {
   std::atomic<bool> connected_{false};
   std::mutex waiter_mutex_;
   std::shared_ptr<coro::detail::Waiter> connect_waiter_;
-  int connect_error_ = 0;
+  std::error_code connect_error_;
   bool connecting_ = false;
 };
 

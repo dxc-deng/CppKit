@@ -68,9 +68,12 @@ TEST(InetAddress, IPv6ConstructionAndEquality) {
 TEST(InetAddress, ResolveAsync) {
   ThreadPool pool(1);
   auto future = InetAddress::resolve_async(pool, "localhost", 80);
-  const InetAddress address = future.get();
-  EXPECT_EQ(address.port(), uint16_t{80});
-  EXPECT_FALSE(address.ip().empty());
+  auto result = future.get();
+  EXPECT_TRUE(result.has_value());
+  if (result) {
+    EXPECT_EQ(result->port(), uint16_t{80});
+    EXPECT_FALSE(result->ip().empty());
+  }
 }
 
 TEST(InetAddress, IPv6SocketBind) {

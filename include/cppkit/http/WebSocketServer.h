@@ -86,8 +86,7 @@ class WebSocketServer {
   void set_close_handler(CloseHandler handler) { close_handler_ = std::move(handler); }
   void set_error_handler(ErrorCallback callback) { error_handler_ = std::move(callback); }
 
-  bool start();
-  Status try_start();
+  Status start();
   void stop();
   bool running() const { return server_.running(); }
 
