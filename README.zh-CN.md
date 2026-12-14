@@ -81,13 +81,16 @@ ctest --preset windows
 | `CPPKIT_BUILD_TESTS` | 顶层构建时为 `ON` | 是否构建测试。 |
 | `CPPKIT_BUILD_EXAMPLES` | 顶层构建时为 `ON` | 是否构建示例。 |
 | `CPPKIT_SANITIZE` | 空 | 逗号分隔的 sanitizer，例如 `address,undefined` 或 `thread`。MSVC 仅支持 `address`。 |
+| `CPPKIT_COVERAGE` | `OFF` | GCC/Clang gcov 覆盖率插桩，配合 gcovr 生成报告。 |
+| `CPPKIT_BUILD_FUZZERS` | `OFF` | 构建 libFuzzer HTTP/WebSocket 解析器目标，仅支持 Clang。 |
 | `CPPKIT_NET_POLLER` | Linux 下为 `epoll`，其他平台为 `select` | 网络 poller 后端：`epoll` 或 `select`。 |
 | `BUILD_SHARED_LIBS` | `OFF` | 构建共享库而不是静态库。 |
 
 ### Presets
 
 `CMakePresets.json` 提供 `debug`、`release`、`asan`、`tsan`、`shared`、
-`select`、`ci` 和 `windows` 配置，以及对应的构建和测试 preset。
+`select`、`ci`、`coverage` 和 `windows` 配置，以及对应的构建和测试 preset。
+覆盖率、fuzz、压力测试和 CI 说明见 [docs/testing.md](docs/testing.md)。
 
 ```bash
 cmake --preset asan

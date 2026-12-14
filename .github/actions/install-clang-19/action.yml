@@ -1,0 +1,14 @@
+name: Install Clang 19
+description: Install Clang 19 and compiler-rt from apt.llvm.org
+runs:
+  using: composite
+  steps:
+    - name: Install Clang 19
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y wget gnupg
+        wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor --yes -o /usr/share/keyrings/llvm-archive-keyring.gpg
+        echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-19 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+        sudo apt-get update
+        sudo apt-get install -y clang-19 libclang-rt-19-dev

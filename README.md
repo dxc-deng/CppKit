@@ -82,14 +82,17 @@ ctest --preset windows
 | `CPPKIT_BUILD_TESTS` | `ON` when top-level | Build the test suite. |
 | `CPPKIT_BUILD_EXAMPLES` | `ON` when top-level | Build the examples. |
 | `CPPKIT_SANITIZE` | empty | Comma-separated sanitizers, e.g. `address,undefined` or `thread`. MSVC supports `address` only. |
+| `CPPKIT_COVERAGE` | `OFF` | GCC/Clang gcov coverage instrumentation for gcovr reports. |
+| `CPPKIT_BUILD_FUZZERS` | `OFF` | Build libFuzzer HTTP/WebSocket parser targets (Clang only). |
 | `CPPKIT_NET_POLLER` | `epoll` on Linux, `select` elsewhere | Network poller backend: `epoll` or `select`. |
 | `BUILD_SHARED_LIBS` | `OFF` | Build shared libraries instead of static libraries. |
 
 ### Presets
 
 `CMakePresets.json` provides `debug`, `release`, `asan`, `tsan`, `shared`,
-`select`, `ci`, and `windows` configurations with matching build and test
-presets.
+`select`, `ci`, `coverage`, and `windows` configurations with matching build
+and test presets. Coverage, fuzzing, stress, and CI details are in
+[docs/testing.md](docs/testing.md).
 
 ```bash
 cmake --preset asan

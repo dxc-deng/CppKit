@@ -21,6 +21,14 @@ Testing/
 logs/
 *.log
 
+# Coverage and fuzz artifacts
+coverage.xml
+coverage.html
+coverage.*.html
+coverage.txt
+coverage-summary.json
+*.gcov
+
 # Objects and libraries
 *.o
 *.a

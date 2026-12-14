@@ -21,13 +21,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Clang 19
         if: matrix.install_clang
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y wget gnupg
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor --yes -o /usr/share/keyrings/llvm-archive-keyring.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-19 main" | sudo tee /etc/apt/sources.list.d/llvm.list
-          sudo apt-get update
-          sudo apt-get install -y clang-19
+        uses: ./.github/actions/install-clang-19
       - name: Configure
         run: >
           cmake -S . -B build
@@ -84,6 +78,91 @@ jobs:
         run: cmake --build build -j "$(nproc)"
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+  coverage:
+    name: Coverage (gcovr)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install gcovr
+        run: |
+          python3 -m pip install --user --break-system-packages gcovr==7.2
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Configure
+        run: cmake --preset coverage
+      - name: Build
+        run: cmake --build --preset coverage -j "$(nproc)"
+      - name: Test
+        run: ctest --preset coverage --output-on-failure
+      - name: Report coverage
+        run: |
+          gcovr --root . \
+            --filter 'include/cppkit/' --filter 'src/' \
+            --exclude 'tests/' --exclude 'build/' \
+            --txt --json-summary coverage-summary.json \
+            --xml coverage.xml --html-details coverage.html \
+            --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
+            --fail-under-line 70 --fail-under-branch 40 > coverage.txt
+          cat coverage.txt >> "$GITHUB_STEP_SUMMARY"
+          jq -r '"Line coverage: \(.line_percent)% (\(.line_covered)/\(.line_total)); branch coverage: \(.branch_percent)% (\(.branch_covered)/\(.branch_total))"' \
+            coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            coverage.txt
+            coverage-summary.json
+            coverage.xml
+            coverage.html
+            coverage.*.html
+
+  stress:
+    name: Repeat stress
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCPPKIT_BUILD_TESTS=ON
+          -DCPPKIT_BUILD_EXAMPLES=OFF
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Repeat tests
+        run: ctest --test-dir build --repeat until-fail:3 --output-on-failure
+
+  fuzz:
+    name: Parser fuzz smoke
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clang 19
+        uses: ./.github/actions/install-clang-19
+      - name: Configure
+        run: >
+          cmake -S . -B build/fuzz
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_CXX_COMPILER=clang++-19
+          -DCPPKIT_BUILD_FUZZERS=ON
+          -DCPPKIT_BUILD_TESTS=OFF
+          -DCPPKIT_BUILD_EXAMPLES=OFF
+      - name: Build
+        run: cmake --build build/fuzz -j "$(nproc)"
+      - name: Fuzz HTTP parser
+        run: |
+          mkdir -p fuzz/corpus/http
+          ./build/fuzz/fuzz/cppkit_fuzz_http fuzz/corpus/http \
+            -max_total_time=30 -timeout=10 -rss_limit_mb=2048 \
+            -artifact_prefix=build/fuzz/ -print_final_stats=1
+      - name: Fuzz WebSocket parser
+        run: |
+          mkdir -p fuzz/corpus/websocket
+          ./build/fuzz/fuzz/cppkit_fuzz_websocket fuzz/corpus/websocket \
+            -max_total_time=30 -timeout=10 -rss_limit_mb=2048 \
+            -artifact_prefix=build/fuzz/ -print_final_stats=1
 
   windows:
     name: Windows (MSVC, select)

@@ -214,6 +214,17 @@
 - [x] Linux debug 全量 60 次、HTTP 500 次；ASan/UBSan net 100 次、HTTP 50 次；
   TSan net 40 次、HTTP 50 次；Windows Debug/ASan HTTP 各 500 次压力通过。
 
+## 测试体系增强（已完成）
+
+- [x] 新增 `coverage` preset 和 `CPPKIT_COVERAGE`，CI 使用 gcovr 生成文本、JSON、
+  XML、HTML 报告并上传 artifact；当前基线约行覆盖 77%、分支覆盖 45%，门槛为
+  70%/40%。
+- [x] 新增 HTTP/1.x 与 WebSocket parser libFuzzer target、fuzz 文档和
+  `CPPKIT_BUILD_FUZZERS`；CI 每次 push 运行 30 秒 smoke。
+- [x] 新增 CI `Repeat stress` job：Debug 全量测试重复 3 次。
+- [x] 新增 nightly workflow：ASan+UBSan 重复 10 次、TSan 重复 5 次、
+  parser fuzz 各 300 秒。
+
 ## 性能与基准（已完成）
 
 - [x] 新增零依赖 benchmark harness 与 `bench` preset，覆盖 ThreadPool、日志、
@@ -244,6 +255,7 @@
 - [x] `Strand` 串行执行器：同一 Strand 的 callable FIFO 串行执行，析构等待
   drain 完成。
 - [x] Work-stealing Runtime：`ThreadPoolRuntime` 复用 ThreadPool 的窃取调度。
-- [ ] 取消路径 fuzz 测试和更长时间的压力测试（当前已有 TSan/ASan 重复压力）。
+- [ ] 取消路径 fuzz 和连接 churn 长稳测试（parser fuzz、CI 重复压力和 nightly
+  sanitizer 压力已完成）。
 - [ ] 如果 net 继续变大，考虑将其拆分为独立库。
   该事项暂缓：`EventLoop` 继承自 `coro::Runtime`，拆分需要修改公共 API。

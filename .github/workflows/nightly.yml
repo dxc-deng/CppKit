@@ -1,0 +1,82 @@
+name: Nightly stress
+
+on:
+  schedule:
+    # 18:00 UTC = 02:00 Asia/Shanghai
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+jobs:
+  asan-stress:
+    name: ASan+UBSan stress
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCPPKIT_SANITIZE=address,undefined
+          -DCPPKIT_BUILD_TESTS=ON
+          -DCPPKIT_BUILD_EXAMPLES=OFF
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Repeat tests
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: ctest --test-dir build --repeat until-fail:10 --output-on-failure
+
+  tsan-stress:
+    name: TSan stress
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Relax ASLR for TSan
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCPPKIT_SANITIZE=thread
+          -DCPPKIT_BUILD_TESTS=ON
+          -DCPPKIT_BUILD_EXAMPLES=OFF
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Repeat tests
+        env:
+          TSAN_OPTIONS: halt_on_error=1
+        run: ctest --test-dir build --repeat until-fail:5 --output-on-failure
+
+  fuzz-long:
+    name: Parser fuzz (long)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clang 19
+        uses: ./.github/actions/install-clang-19
+      - name: Configure
+        run: >
+          cmake -S . -B build/fuzz
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_CXX_COMPILER=clang++-19
+          -DCPPKIT_BUILD_FUZZERS=ON
+          -DCPPKIT_BUILD_TESTS=OFF
+          -DCPPKIT_BUILD_EXAMPLES=OFF
+      - name: Build
+        run: cmake --build build/fuzz -j "$(nproc)"
+      - name: Fuzz HTTP parser
+        run: |
+          mkdir -p fuzz/corpus/http
+          ./build/fuzz/fuzz/cppkit_fuzz_http fuzz/corpus/http \
+            -max_total_time=300 -timeout=10 -rss_limit_mb=2048 \
+            -artifact_prefix=build/fuzz/ -print_final_stats=1
+      - name: Fuzz WebSocket parser
+        run: |
+          mkdir -p fuzz/corpus/websocket
+          ./build/fuzz/fuzz/cppkit_fuzz_websocket fuzz/corpus/websocket \
+            -max_total_time=300 -timeout=10 -rss_limit_mb=2048 \
+            -artifact_prefix=build/fuzz/ -print_final_stats=1

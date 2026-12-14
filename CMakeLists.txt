@@ -15,6 +15,8 @@ find_package(Threads REQUIRED)
 option(CPPKIT_BUILD_TESTS "Build CppKit tests" ${PROJECT_IS_TOP_LEVEL})
 option(CPPKIT_BUILD_EXAMPLES "Build CppKit examples" ${PROJECT_IS_TOP_LEVEL})
 option(CPPKIT_BUILD_BENCHMARKS "Build CppKit benchmarks" OFF)
+option(CPPKIT_BUILD_FUZZERS "Build libFuzzer targets (Clang only)" OFF)
+option(CPPKIT_COVERAGE "Instrument for gcov/gcovr coverage" OFF)
 set(CPPKIT_SANITIZE "" CACHE STRING "Comma-separated sanitizers, e.g. address,undefined")
 
 # Net poller backend. epoll is the default on Linux; select is the portable
@@ -55,6 +57,28 @@ if(CPPKIT_SANITIZE)
     add_compile_options(-fsanitize=${CPPKIT_SANITIZE_FLAGS} -fno-omit-frame-pointer -g)
     add_link_options(-fsanitize=${CPPKIT_SANITIZE_FLAGS})
   endif()
+endif()
+
+if(CPPKIT_COVERAGE)
+  if(MSVC)
+    message(FATAL_ERROR "CPPKIT_COVERAGE requires GCC or Clang")
+  endif()
+  if(CPPKIT_BUILD_FUZZERS)
+    message(FATAL_ERROR "CPPKIT_COVERAGE and CPPKIT_BUILD_FUZZERS are mutually exclusive")
+  endif()
+  add_compile_options(--coverage -O0 -g)
+  add_link_options(--coverage)
+endif()
+
+if(CPPKIT_BUILD_FUZZERS)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "CPPKIT_BUILD_FUZZERS requires Clang")
+  endif()
+  # Instrument the library and targets for coverage-guided fuzzing. The fuzz
+  # executables add -fsanitize=fuzzer at link time.
+  add_compile_options(-fsanitize=fuzzer-no-link,address,undefined
+                      -fno-omit-frame-pointer -g)
+  add_link_options(-fsanitize=address,undefined)
 endif()
 
 if(MSVC)
@@ -174,7 +198,8 @@ install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES
   "${CPPKIT_GENERATED_INCLUDE_DIR}/cppkit/Version.h"
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/cppkit)
-install(FILES README.md README.zh-CN.md LICENSE TODO.md docs/error-model.md
+install(FILES README.md README.zh-CN.md LICENSE TODO.md
+  docs/error-model.md docs/testing.md
   DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 install(EXPORT CppKitTargets
@@ -206,4 +231,8 @@ endif()
 
 if(CPPKIT_BUILD_BENCHMARKS)
   add_subdirectory(benchmarks)
+endif()
+
+if(CPPKIT_BUILD_FUZZERS)
+  add_subdirectory(fuzz)
 endif()

@@ -1,0 +1,9 @@
+add_executable(cppkit_fuzz_http fuzz_http.cpp)
+target_link_libraries(cppkit_fuzz_http PRIVATE CppKit::cppkit)
+target_link_options(cppkit_fuzz_http PRIVATE -fsanitize=fuzzer)
+cppkit_set_warnings(cppkit_fuzz_http)
+
+add_executable(cppkit_fuzz_websocket fuzz_websocket.cpp)
+target_link_libraries(cppkit_fuzz_websocket PRIVATE CppKit::cppkit)
+target_link_options(cppkit_fuzz_websocket PRIVATE -fsanitize=fuzzer)
+cppkit_set_warnings(cppkit_fuzz_websocket)
