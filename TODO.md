@@ -223,7 +223,7 @@
 ## 测试体系增强（已完成）
 
 - [x] 新增 `coverage` preset 和 `CPPKIT_COVERAGE`，CI 使用 gcovr 生成文本、JSON、
-  XML、HTML 报告并上传 artifact；当前基线约行覆盖 78%、分支覆盖 46%，门槛为
+  XML、HTML 报告并上传 artifact；当前基线约行覆盖 78%、分支覆盖 45%，门槛为
   70%/40%。
 - [x] 新增 HTTP/1.x 与 WebSocket parser libFuzzer target、fuzz 文档和
   `CPPKIT_BUILD_FUZZERS`；CI 每次 push 运行 30 秒 smoke。
