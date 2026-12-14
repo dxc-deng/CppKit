@@ -213,6 +213,12 @@
   时序的断言，以及直接对 `EventLoopThread` 裸 `EventLoop*` 调用 `quit()` 的竞争。
 - [x] Linux debug 全量 60 次、HTTP 500 次；ASan/UBSan net 100 次、HTTP 50 次；
   TSan net 40 次、HTTP 50 次；Windows Debug/ASan HTTP 各 500 次压力通过。
+- [x] `TcpConnection` / `Connector` 析构时若不在 loop 线程，将 Channel 注销投递回
+  loop，避免跨线程更新 poller。
+- [x] `TcpClient` 析构在 loop 线程清除 close callback 后再关闭连接，消除
+  析构线程与 `handle_close()` 对 `std::function` 的竞态。
+- [x] benchmark `--filter` 不再初始化未选中的网络基准，避免过滤运行时无谓的
+  网络生命周期。
 
 ## 测试体系增强（已完成）
 

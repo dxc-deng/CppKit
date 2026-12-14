@@ -14,7 +14,26 @@ Connector::Connector(EventLoop* loop, const InetAddress& server_address)
     : loop_(loop), server_address_(server_address) {}
 
 Connector::~Connector() {
-  if (channel_ != nullptr) {
+  if (channel_ == nullptr) {
+    return;
+  }
+
+  if (!loop_->is_in_loop_thread()) {
+    if (loop_->is_looping()) {
+      auto channel = std::move(channel_);
+      loop_->queue_in_loop([channel = std::move(channel)] {
+        if (channel->index() != Channel::k_new) {
+          channel->disable_all();
+          channel->remove();
+        }
+      });
+    } else {
+      channel_.reset();
+    }
+    return;
+  }
+
+  if (channel_->index() != Channel::k_new) {
     channel_->disable_all();
     channel_->remove();
   }
@@ -72,6 +91,7 @@ void Connector::connect() {
     state_ = State::k_connecting;
     socket_ = std::move(socket);
     channel_ = std::make_shared<Channel>(loop_, socket_->fd());
+    channel_->tie(shared_from_this());
     channel_->set_write_callback([this] { handle_write(); });
     channel_->set_error_callback([this] { handle_error(); });
     channel_->enable_writing();

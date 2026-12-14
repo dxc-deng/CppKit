@@ -32,7 +32,30 @@ TcpConnection::~TcpConnection() {
   if (state_.load() != State::k_disconnected) {
     ::cppkit::log::warn("TcpConnection {} destroyed while not disconnected", name_);
   }
-  if (channel_ != nullptr && channel_->index() != Channel::k_new) {
+  if (channel_ == nullptr) {
+    return;
+  }
+
+  // A connection may lose its last reference on any thread. Poller updates are
+  // loop-thread-only, so hand the channel back to the loop instead of touching
+  // the poller directly.
+  if (!loop_->is_in_loop_thread()) {
+    if (loop_->is_looping()) {
+      auto channel = std::move(channel_);
+      loop_->queue_in_loop([channel = std::move(channel)]() mutable {
+        if (channel->index() != Channel::k_new) {
+          channel->disable_all();
+          channel->remove();
+        }
+      });
+    } else {
+      // The loop is already stopped; its poller will not be touched again.
+      channel_.reset();
+    }
+    return;
+  }
+
+  if (channel_->index() != Channel::k_new) {
     channel_->disable_all();
     channel_->remove();
   }

@@ -7,6 +7,7 @@
 #include <cppkit/net/TcpConnection.h>
 
 #include <exception>
+#include <future>
 #include <utility>
 
 namespace cppkit::net {
@@ -34,15 +35,43 @@ TcpClient::TcpClient(EventLoop* loop, const InetAddress& server_address, std::st
 }
 
 TcpClient::~TcpClient() {
+  TcpConnectionPtr connection;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    connection = connection_;
+  }
+
+  // Clear the close callback on the loop thread. TcpClient owns the raw `this`
+  // captured by that callback, so changing it from the destructor thread would
+  // race with handle_close().
+  if (connection) {
+    EventLoop* loop = connection->get_loop();
+    const auto close = [&connection] {
+      connection->set_close_callback(nullptr);
+      connection->force_close();
+    };
+    if (loop->is_in_loop_thread()) {
+      close();
+    } else if (loop->is_looping()) {
+      std::promise<void> closed;
+      auto closed_future = closed.get_future();
+      loop->run_in_loop([&] {
+        close();
+        closed.set_value();
+      });
+      closed_future.wait();
+    } else {
+      close();
+    }
+  }
+
   disconnect();
 
-  TcpConnectionPtr connection;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     connection.swap(connection_);
   }
   if (connection) {
-    connection->set_close_callback(nullptr);
     connection->force_close();
   }
 }

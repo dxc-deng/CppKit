@@ -305,6 +305,11 @@ void bench_websocket(Suite& suite) {
 void bench_network(Suite& suite) {
   using namespace cppkit::net;
 
+  if (!suite.selected("net.tcp_echo_64/1") &&
+      !suite.selected("net.tcp_echo_batch_64/1")) {
+    return;
+  }
+
   EventLoopThread server_thread({}, "bench-echo-server");
   auto server_loop_result = server_thread.start_loop();
   if (!server_loop_result) {
