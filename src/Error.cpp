@@ -25,6 +25,10 @@ class CppKitCategory final : public std::error_category {
         return "protocol error";
       case errc::k_invalid_url:
         return "invalid URL";
+      case errc::k_not_found:
+        return "not found";
+      case errc::k_invalid_value:
+        return "invalid value";
       case errc::k_resolution_failed:
         return "name resolution failed";
       case errc::k_handshake_failed:

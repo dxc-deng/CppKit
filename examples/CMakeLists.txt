@@ -10,6 +10,10 @@ cppkit_add_example(logging_example
   SOURCES log/logging.cpp
   LIBS CppKit::cppkit)
 
+cppkit_add_example(config_example
+  SOURCES config/config.cpp
+  LIBS CppKit::cppkit)
+
 cppkit_add_example(echo_server
   SOURCES net/echo_server.cpp
   LIBS CppKit::cppkit)

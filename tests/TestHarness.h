@@ -52,8 +52,8 @@ int run_all(int argc, char** argv);
 
 #define CPPKIT_EXPECT_EQ(expected, actual)                                         \
   do {                                                                             \
-    const auto& cppkit_expected = (expected);                                      \
-    const auto& cppkit_actual = (actual);                                          \
+    const auto cppkit_expected = (expected);                                       \
+    const auto cppkit_actual = (actual);                                           \
     if (!(cppkit_expected == cppkit_actual)) {                                     \
       std::ostringstream cppkit_stream;                                            \
       cppkit_stream << "EXPECT_EQ(" #expected ", " #actual ") failed: "            \
@@ -64,8 +64,8 @@ int run_all(int argc, char** argv);
 
 #define CPPKIT_EXPECT_NE(left, right)                                              \
   do {                                                                             \
-    const auto& cppkit_left = (left);                                              \
-    const auto& cppkit_right = (right);                                            \
+    const auto cppkit_left = (left);                                               \
+    const auto cppkit_right = (right);                                             \
     if (cppkit_left == cppkit_right) {                                             \
       std::ostringstream cppkit_stream;                                            \
       cppkit_stream << "EXPECT_NE(" #left ", " #right ") failed: both are "        \
@@ -76,8 +76,8 @@ int run_all(int argc, char** argv);
 
 #define CPPKIT_EXPECT_LE(left, right)                                              \
   do {                                                                             \
-    const auto& cppkit_left = (left);                                              \
-    const auto& cppkit_right = (right);                                            \
+    const auto cppkit_left = (left);                                               \
+    const auto cppkit_right = (right);                                             \
     if (!(cppkit_left <= cppkit_right)) {                                          \
       std::ostringstream cppkit_stream;                                            \
       cppkit_stream << "EXPECT_LE(" #left ", " #right ") failed: " << cppkit_left   \

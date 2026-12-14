@@ -6,6 +6,10 @@ cppkit_add_test(cppkit_core_tests
   SOURCES test_error.cpp
   LIBS CppKit::cppkit)
 
+cppkit_add_test(cppkit_config_tests
+  SOURCES config/test_config.cpp
+  LIBS CppKit::cppkit)
+
 cppkit_add_test(cppkit_container_tests
   SOURCES
     container/test_small_vector.cpp

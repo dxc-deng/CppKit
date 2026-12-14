@@ -238,6 +238,15 @@
 - [x] 新增 Windows ASan CI，以及 Windows 安装 + package consumer 验证。
 - [x] TestHarness 增加 `EXPECT_THROW` / `EXPECT_NO_THROW`。
 
+## 配置读取（已完成）
+
+- [x] 新增 `cppkit::config::Config`：INI section/key、注释、引号、转义、BOM、
+  重复键覆盖和行号诊断。
+- [x] Result-first 类型读取：string/bool/整数/浮点/毫秒/大小单位，缺失键
+  `k_not_found`，转换失败 `k_invalid_value`，语法错误 `k_protocol`。
+- [x] 支持 `set`、`erase`、`merge`、`to_string` 和确定性遍历。
+- [x] 新增 `cppkit_config_tests`、配置示例和 [docs/config.md](docs/config.md)。
+
 ## 容器扩充（M1–M5 已完成）
 
 - [x] M1：`SmallVector<T, N>`、`RingBuffer<T>`、`IntrusiveList<T>`。

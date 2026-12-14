@@ -21,6 +21,8 @@ enum class errc {
   k_already_connected,
   k_protocol,
   k_invalid_url,
+  k_not_found,
+  k_invalid_value,
   k_resolution_failed,
   k_handshake_failed,
   k_unsupported,

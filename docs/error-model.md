@@ -23,9 +23,9 @@ CppKit 的错误模型以“可恢复失败返回值化、程序员错误异常�
 ```cpp
 enum class errc {
   k_cancelled, k_timeout, k_closed, k_not_connected, k_already_connected,
-  k_protocol, k_invalid_url, k_resolution_failed, k_handshake_failed,
-  k_unsupported, k_rejected, k_overflow, k_shutdown, k_invalid_state,
-  k_io, k_unknown,
+  k_protocol, k_invalid_url, k_not_found, k_invalid_value,
+  k_resolution_failed, k_handshake_failed, k_unsupported, k_rejected,
+  k_overflow, k_shutdown, k_invalid_state, k_io, k_unknown,
 };
 ```
 
@@ -43,6 +43,8 @@ enum class errc {
 | `k_already_connected` | 重复连接 |
 | `k_protocol` | 协议解析或状态机错误 |
 | `k_invalid_url` | URL 不合法 |
+| `k_not_found` | 配置项、文件或对象不存在 |
+| `k_invalid_value` | 字符串无法转换为目标类型 |
 | `k_resolution_failed` | 域名解析失败 |
 | `k_handshake_failed` | WebSocket 握手失败 |
 | `k_unsupported` | 当前实现不支持的特性或版本 |

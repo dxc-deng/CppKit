@@ -3,12 +3,13 @@
 [English](README.md) | 简体中文
 
 CppKit 是一个面向 Linux 和 Windows 的小型 C++23 工具库，以单个库的形式提供
-六个组件：
+七个组件：
 
 | 组件 | 公开头文件 | 命名空间 | 说明 |
 | --- | --- | --- | --- |
 | ThreadPool | `include/cppkit/ThreadPool.h` | `cppkit` | 支持有界/无界队列、优先级、延迟任务、取消、指标和动态扩缩容的线程池。 |
 | container | `include/cppkit/container` | `cppkit::container` | SmallVector、RingBuffer、IntrusiveList、SlotMap、SmallFlatMap、SPSC/MPMC 队列、LRU、SegmentedVector、DynamicBitset。 |
+| config | `include/cppkit/config` | `cppkit::config` | 零依赖 INI 解析器，支持类型读取、范围/时长/大小单位、合并和结构化错误。 |
 | log | `include/cppkit/log` | `cppkit::log` | 结构化、线程安全的日志库，支持格式化字符串、可组合 sink、文件轮转和可选异步输出。 |
 | coro | `include/cppkit/coro` | `cppkit::coro` | 惰性 `Task<T>`、同步/异步 Generator、Channel 与 `select`、`Strand`、线程池 Runtime、信号量、Scope 和异步互斥锁。 |
 | net | `include/cppkit/net` | `cppkit::net` | epoll/select reactor、TCP/UDP/Unix socket、IPv4/IPv6、定时器、指标和协程适配层。 |
@@ -17,7 +18,7 @@ CppKit 是一个面向 Linux 和 Windows 的小型 C++23 工具库，以单个�
 所有组件都编译进同一个 CMake target：`CppKit::cppkit`。内部依赖层次如下：
 
 ```text
-container   ThreadPool   log
+config   container   ThreadPool   log
 
 coro    (使用 ThreadPool + log)
     |
@@ -31,12 +32,14 @@ http    (使用 net + log + container)
 ```cpp
 #include <cppkit/ThreadPool.h>
 #include <cppkit/container/SmallVector.h>
+#include <cppkit/config/Config.h>
 #include <cppkit/log/Logging.h>
 #include <cppkit/coro/Task.h>
 #include <cppkit/net/TcpServer.h>
 ```
 
-容器语义与基准见 [docs/containers.md](docs/containers.md)。
+容器语义与基准见 [docs/containers.md](docs/containers.md)；配置语法与类型读取见
+[docs/config.md](docs/config.md)。
 
 ## 环境要求
 
@@ -571,6 +574,7 @@ if (response->status == 404) {
 | 示例 | 说明 |
 | --- | --- |
 | `examples/thread_pool.cpp` | 线程池、future、有界队列 |
+| `examples/config/config.cpp` | INI 配置加载、类型读取、单位 |
 | `examples/log/logging.cpp` | 日志、轮转文件、异步 sink |
 | `examples/net/echo_server.cpp`、`echo_client.cpp` | TCP echo |
 | `examples/net/timer.cpp` | EventLoop 定时器 |

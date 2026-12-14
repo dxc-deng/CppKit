@@ -98,6 +98,8 @@ set(CPPKIT_SOURCES
   src/Error.cpp
   src/ThreadPool.cpp
 
+  src/config/Config.cpp
+
   src/log/AsyncSink.cpp
   src/log/CallbackSink.cpp
   src/log/ConsoleSink.cpp
@@ -199,7 +201,7 @@ install(FILES
   "${CPPKIT_GENERATED_INCLUDE_DIR}/cppkit/Version.h"
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/cppkit)
 install(FILES README.md README.zh-CN.md LICENSE TODO.md
-  docs/error-model.md docs/testing.md docs/containers.md
+  docs/error-model.md docs/testing.md docs/containers.md docs/config.md
   DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 install(EXPORT CppKitTargets

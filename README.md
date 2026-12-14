@@ -3,12 +3,13 @@
 English | [简体中文](README.zh-CN.md)
 
 CppKit is a small C++23 toolkit for Linux and Windows, built as a single
-library with six grouped components:
+library with seven grouped components:
 
 | Component | Public header | Namespace | Description |
 | --- | --- | --- | --- |
 | ThreadPool | `include/cppkit/ThreadPool.h` | `cppkit` | Thread pool with bounded/unbounded queues, priorities, delayed tasks, cancellation, metrics, and dynamic scaling. |
 | container | `include/cppkit/container` | `cppkit::container` | SmallVector, RingBuffer, IntrusiveList, SlotMap, SmallFlatMap, SPSC/MPMC queues, LRU, SegmentedVector, DynamicBitset. |
+| config | `include/cppkit/config` | `cppkit::config` | Zero-dependency INI parser with typed getters, ranges, durations, sizes, merge, and structured errors. |
 | log | `include/cppkit/log` | `cppkit::log` | Structured, thread-safe logging with format strings, composable sinks, rotation, and optional async output. |
 | coro | `include/cppkit/coro` | `cppkit::coro` | Lazy `Task<T>`, sync/async generators, channels and `select`, `Strand`, thread-pool runtime, semaphores, scopes, and async mutexes. |
 | net | `include/cppkit/net` | `cppkit::net` | epoll/select reactor, TCP/UDP/Unix sockets, IPv4/IPv6, timers, metrics, and coroutine adapters. |
@@ -18,7 +19,7 @@ All components are compiled into the single CMake target `CppKit::cppkit`.
 Their internal layering is:
 
 ```text
-container   ThreadPool   log
+config   container   ThreadPool   log
 
 coro    (uses ThreadPool + log)
     |
@@ -32,13 +33,15 @@ Public headers stay grouped by component:
 ```cpp
 #include <cppkit/ThreadPool.h>
 #include <cppkit/container/SmallVector.h>
+#include <cppkit/config/Config.h>
 #include <cppkit/log/Logging.h>
 #include <cppkit/coro/Task.h>
 #include <cppkit/net/TcpServer.h>
 ```
 
 Container semantics and benchmarks are documented in
-[docs/containers.md](docs/containers.md).
+[docs/containers.md](docs/containers.md); configuration syntax and typed access
+are documented in [docs/config.md](docs/config.md).
 
 ## Requirements
 
@@ -588,6 +591,7 @@ if (response->status == 404) {
 | Example | Description |
 | --- | --- |
 | `examples/thread_pool.cpp` | thread pool, futures, bounded queue |
+| `examples/config/config.cpp` | INI config loading, typed access, units |
 | `examples/log/logging.cpp` | logging, rotating file, async sink |
 | `examples/net/echo_server.cpp`, `echo_client.cpp` | TCP echo |
 | `examples/net/timer.cpp` | event-loop timers |

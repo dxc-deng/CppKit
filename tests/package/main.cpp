@@ -1,4 +1,5 @@
 #include <cppkit/Version.h>
+#include <cppkit/config/Config.h>
 #include <cppkit/container/SlotMap.h>
 #include <cppkit/container/SmallVector.h>
 #include <cppkit/coro/Task.h>
@@ -42,6 +43,9 @@ int main() {
   const bool containers_ok =
       values.size() == 2 && slots.try_get(key) != nullptr && *slots.try_get(key) == 42;
 
+  auto config = cppkit::config::Config::parse("answer = 42\n", "package.ini");
+  const bool config_ok = config && config->get<int>("answer").value_or(0) == 42;
+
   logger->info("CppKit package consumer OK (version {}, coro {}, thread {})",
                cppkit::version_string(), coro_value, thread_value);
 
@@ -49,5 +53,6 @@ int main() {
   (void)loop;
 
   cppkit::log::shutdown();
-  return coro_value == 42 && thread_value == 42 && containers_ok ? 0 : 1;
+  return coro_value == 42 && thread_value == 42 && containers_ok && config_ok ? 0
+                                                                            : 1;
 }
