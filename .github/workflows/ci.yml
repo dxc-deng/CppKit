@@ -132,7 +132,7 @@ jobs:
       - name: Build
         run: cmake --build build -j "$(nproc)"
       - name: Repeat tests
-        run: ctest --test-dir build --repeat until-fail:3 --output-on-failure
+        run: ctest --test-dir build --schedule-random --repeat until-fail:3 --output-on-failure
 
   fuzz:
     name: Parser fuzz smoke
@@ -164,6 +164,18 @@ jobs:
             -max_total_time=30 -timeout=10 -rss_limit_mb=2048 \
             -artifact_prefix=build/fuzz/ -print_final_stats=1
 
+  benchmarks:
+    name: Benchmarks build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake --preset bench
+      - name: Build
+        run: cmake --build --preset bench -j "$(nproc)"
+      - name: Smoke run
+        run: ./build/bench/benchmarks/cppkit_benchmarks --filter=thread_pool.post_empty/1
+
   windows:
     name: Windows (MSVC, select)
     runs-on: windows-latest
@@ -179,6 +191,38 @@ jobs:
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Install
+        run: cmake --install build --config Release --prefix "${{ github.workspace }}/install"
+      - name: Configure package consumer
+        run: >
+          cmake -S tests/package -B build-consumer
+          -DCMAKE_PREFIX_PATH="${{ github.workspace }}/install"
+      - name: Build package consumer
+        run: cmake --build build-consumer --config Release
+      - name: Run package consumer
+        run: ./build-consumer/Release/cppkit_package_consumer.exe
+
+  windows-asan:
+    name: Windows ASan
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCPPKIT_NET_POLLER=select
+          -DCPPKIT_SANITIZE=address
+          -DCPPKIT_BUILD_TESTS=ON
+          -DCPPKIT_BUILD_EXAMPLES=OFF
+      - name: Build
+        run: cmake --build build --config Debug
+      - name: Add ASan runtime to PATH
+        shell: pwsh
+        run: |
+          $linker = (Select-String -Path build/CMakeCache.txt -Pattern '^CMAKE_LINKER:FILEPATH=(.+)$').Matches.Groups[1].Value
+          Split-Path $linker | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Test
+        run: ctest --test-dir build -C Debug --output-on-failure
 
   install:
     name: Install and consume

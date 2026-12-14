@@ -32,14 +32,8 @@ TEST(InetAddress, Equality) {
 }
 
 TEST(InetAddress, InvalidAddressThrows) {
-  bool threw = false;
-  try {
-    const InetAddress address("not-an-ip", 80);
-    EXPECT_EQ(address.port(), uint16_t{80});
-  } catch (const std::invalid_argument&) {
-    threw = true;
-  }
-  EXPECT_TRUE(threw);
+  EXPECT_THROW(InetAddress("not-an-ip", 80), std::invalid_argument);
+  EXPECT_NO_THROW(InetAddress("127.0.0.1", 80));
 }
 
 TEST(InetAddress, SockAddrRoundTrip) {

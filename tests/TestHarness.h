@@ -1,5 +1,6 @@
 #pragma once
 
+#include <exception>
 #include <functional>
 #include <sstream>
 #include <stdexcept>
@@ -81,7 +82,38 @@ int run_all(int argc, char** argv);
       std::ostringstream cppkit_stream;                                            \
       cppkit_stream << "EXPECT_LE(" #left ", " #right ") failed: " << cppkit_left   \
                     << " > " << cppkit_right;                                      \
-      ::cppkit::test::fail(__FILE__, __LINE__, cppkit_stream.str());                \
+      ::cppkit::test::fail(__FILE__, __LINE__, cppkit_stream.str());               \
+    }                                                                              \
+  } while (0)
+
+#define CPPKIT_EXPECT_THROW(expression, exception_type)                            \
+  do {                                                                             \
+    bool cppkit_caught = false;                                                    \
+    try {                                                                          \
+      (void)(expression);                                                          \
+    } catch (const exception_type&) {                                              \
+      cppkit_caught = true;                                                        \
+    } catch (...) {                                                                \
+    }                                                                              \
+    if (!cppkit_caught) {                                                          \
+      ::cppkit::test::fail(__FILE__, __LINE__,                                     \
+                           "EXPECT_THROW(" #expression ", " #exception_type       \
+                           ") did not throw the expected type");                   \
+    }                                                                              \
+  } while (0)
+
+#define CPPKIT_EXPECT_NO_THROW(expression)                                         \
+  do {                                                                             \
+    try {                                                                          \
+      (void)(expression);                                                          \
+    } catch (const std::exception& cppkit_error) {                                 \
+      ::cppkit::test::fail(__FILE__, __LINE__,                                     \
+                           std::string("EXPECT_NO_THROW(" #expression              \
+                                       ") threw: ") +                              \
+                               cppkit_error.what());                               \
+    } catch (...) {                                                                \
+      ::cppkit::test::fail(__FILE__, __LINE__,                                     \
+                           "EXPECT_NO_THROW(" #expression ") threw");              \
     }                                                                              \
   } while (0)
 
@@ -90,3 +122,5 @@ int run_all(int argc, char** argv);
 #define EXPECT_EQ CPPKIT_EXPECT_EQ
 #define EXPECT_NE CPPKIT_EXPECT_NE
 #define EXPECT_LE CPPKIT_EXPECT_LE
+#define EXPECT_THROW CPPKIT_EXPECT_THROW
+#define EXPECT_NO_THROW CPPKIT_EXPECT_NO_THROW

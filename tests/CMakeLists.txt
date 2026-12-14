@@ -23,6 +23,7 @@ cppkit_add_test(cppkit_coro_tests
   SOURCES
     coro/test_coro_core.cpp
     coro/test_coro_cancel.cpp
+    coro/test_coro_cancel_stress.cpp
     coro/test_coro_primitives.cpp
     coro/test_coro_combinators.cpp
     coro/test_coro_generator.cpp
@@ -35,6 +36,7 @@ cppkit_add_test(cppkit_coro_tests
 cppkit_add_test(cppkit_net_tests
   SOURCES
     net/test_buffer.cpp
+    net/test_connection_churn.cpp
     net/test_error_model.cpp
     net/test_coro.cpp
     net/test_coro_cancel.cpp
@@ -52,6 +54,7 @@ cppkit_add_test(cppkit_net_tests
 cppkit_add_test(cppkit_http_tests
   SOURCES
     http/test_error_model.cpp
+    http/test_http_client.cpp
     http/test_http_parser.cpp
     http/test_http_serializer.cpp
     http/test_http_server.cpp

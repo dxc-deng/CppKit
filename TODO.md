@@ -217,13 +217,20 @@
 ## 测试体系增强（已完成）
 
 - [x] 新增 `coverage` preset 和 `CPPKIT_COVERAGE`，CI 使用 gcovr 生成文本、JSON、
-  XML、HTML 报告并上传 artifact；当前基线约行覆盖 77%、分支覆盖 45%，门槛为
+  XML、HTML 报告并上传 artifact；当前基线约行覆盖 78%、分支覆盖 46%，门槛为
   70%/40%。
 - [x] 新增 HTTP/1.x 与 WebSocket parser libFuzzer target、fuzz 文档和
   `CPPKIT_BUILD_FUZZERS`；CI 每次 push 运行 30 秒 smoke。
-- [x] 新增 CI `Repeat stress` job：Debug 全量测试重复 3 次。
+- [x] 新增 CI `Repeat stress` job：Debug 全量测试使用 `--schedule-random`
+  重复 3 次。
 - [x] 新增 nightly workflow：ASan+UBSan 重复 10 次、TSan 重复 5 次、
   parser fuzz 各 300 秒。
+- [x] 新增随机取消压力测试：60 轮、每轮 8 个协程混合 sleep/Channel 操作，
+  随机时刻取消并验证全部 waiter 收敛。
+- [x] 新增 TCP 连接 churn 测试：40 轮连接/echo/断开，验证连接清理与指标。
+- [x] 新增 HTTP 客户端测试：keep-alive 连接复用、读超时、256 KiB body 往返。
+- [x] 新增 Windows ASan CI，以及 Windows 安装 + package consumer 验证。
+- [x] TestHarness 增加 `EXPECT_THROW` / `EXPECT_NO_THROW`。
 
 ## 性能与基准（已完成）
 
@@ -255,7 +262,7 @@
 - [x] `Strand` 串行执行器：同一 Strand 的 callable FIFO 串行执行，析构等待
   drain 完成。
 - [x] Work-stealing Runtime：`ThreadPoolRuntime` 复用 ThreadPool 的窃取调度。
-- [ ] 取消路径 fuzz 和连接 churn 长稳测试（parser fuzz、CI 重复压力和 nightly
-  sanitizer 压力已完成）。
+- [x] 取消路径随机压力测试和连接 churn 长稳测试；parser fuzz、CI 重复压力和
+  nightly sanitizer 压力已完成。
 - [ ] 如果 net 继续变大，考虑将其拆分为独立库。
   该事项暂缓：`EventLoop` 继承自 `coro::Runtime`，拆分需要修改公共 API。

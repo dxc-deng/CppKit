@@ -412,6 +412,19 @@ struct TaskCompletion {
     return done;
   }
 
+  // Stores a converted failure before the future is made ready. join_result()
+  // reads this instead of touching the exception object, which may be released
+  // concurrently by the watcher coroutine.
+  void set_failure(Error error) {
+    std::lock_guard<std::mutex> lock(mutex);
+    failure_ = std::move(error);
+  }
+
+  std::optional<Error> failure() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    return failure_;
+  }
+
   void notify() {
     std::coroutine_handle<> handle;
     {
@@ -423,6 +436,9 @@ struct TaskCompletion {
       (void)runtime->post([handle] { handle.resume(); });
     }
   }
+
+ private:
+  std::optional<Error> failure_;
 };
 
 }  // namespace detail
@@ -485,13 +501,12 @@ class TaskHandle {
       } else {
         return future_.get();
       }
-    } catch (const TaskCancelled& error) {
-      return cppkit::fail(cppkit::errc::k_cancelled, error.what());
-    } catch (const std::system_error& error) {
-      return cppkit::fail(error.code(), error.what());
-    } catch (const std::exception& error) {
-      return cppkit::fail(cppkit::errc::k_unknown, error.what());
     } catch (...) {
+      if (completion_ != nullptr) {
+        if (auto failure = completion_->failure()) {
+          return std::unexpected(std::move(*failure));
+        }
+      }
       return cppkit::fail(cppkit::errc::k_unknown, "unknown exception");
     }
   }
@@ -542,6 +557,22 @@ class TaskHandle {
 
 namespace detail {
 
+// Converts an exception on the watcher thread, before it is published to the
+// future. join_result() then reads this Error instead of the exception object.
+inline Error classify_task_exception(std::exception_ptr exception) noexcept {
+  try {
+    std::rethrow_exception(exception);
+  } catch (const TaskCancelled& error) {
+    return Error(make_error_code(errc::k_cancelled), error.what());
+  } catch (const std::system_error& error) {
+    return Error(error.code(), error.what());
+  } catch (const std::exception& error) {
+    return Error(make_error_code(errc::k_unknown), error.what());
+  } catch (...) {
+    return Error(make_error_code(errc::k_unknown), "unknown exception");
+  }
+}
+
 template <typename T>
 Task<void> watch_task(Task<T> task, std::promise<T> promise,
                       std::shared_ptr<TaskCompletion> completion) {
@@ -558,9 +589,11 @@ Task<void> watch_task(Task<T> task, std::promise<T> promise,
   }
 
   if (exception) {
+    completion->set_failure(classify_task_exception(exception));
+
     // Destroy the child frame before publishing the exception. The frame owns
-    // an exception_ptr to the same object, so releasing it concurrently with a
-    // waiter that reads error.what() would be a race.
+    // an exception_ptr to the same object, so releasing it concurrently with
+    // the future machinery would be a race.
     task = Task<T>{};
 
     try {
