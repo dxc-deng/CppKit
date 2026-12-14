@@ -227,7 +227,9 @@
 
 ## 工程后续
 
-- [ ] 配置 git remote，实际触发 Windows/Linux CI。
+- [x] 配置 git remote（`git@github.com:dxc-deng/CppKit.git`），实际触发
+  Linux/Windows CI；clang job 使用 Clang 19，避免 Clang 18 将
+  `__cpp_concepts` 报告为 201907L 导致 libstdc++ 隐藏 `std::expected`。
 - [ ] 连接数/长时间基准（当前已有单次 echo 基准）。
 - [ ] 评估 TLS 依赖方案（OpenSSL / Schannel / 其他）。
 
