@@ -6,6 +6,20 @@ cppkit_add_test(cppkit_core_tests
   SOURCES test_error.cpp
   LIBS CppKit::cppkit)
 
+cppkit_add_test(cppkit_container_tests
+  SOURCES
+    container/test_small_vector.cpp
+    container/test_ring_buffer.cpp
+    container/test_intrusive_list.cpp
+    container/test_slot_map.cpp
+    container/test_small_flat_map.cpp
+    container/test_spsc_queue.cpp
+    container/test_mpmc_queue.cpp
+    container/test_lru_cache.cpp
+    container/test_segmented_vector.cpp
+    container/test_dynamic_bitset.cpp
+  LIBS CppKit::cppkit)
+
 cppkit_add_test(cppkit_thread_pool_tests
   SOURCES test_thread_pool.cpp
   LIBS CppKit::cppkit)
@@ -55,6 +69,7 @@ cppkit_add_test(cppkit_http_tests
   SOURCES
     http/test_error_model.cpp
     http/test_http_client.cpp
+    http/test_http_headers.cpp
     http/test_http_parser.cpp
     http/test_http_serializer.cpp
     http/test_http_server.cpp

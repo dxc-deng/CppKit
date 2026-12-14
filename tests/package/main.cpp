@@ -1,4 +1,6 @@
 #include <cppkit/Version.h>
+#include <cppkit/container/SlotMap.h>
+#include <cppkit/container/SmallVector.h>
 #include <cppkit/coro/Task.h>
 #include <cppkit/coro/ThreadPoolRuntime.h>
 #include <cppkit/log/Logging.h>
@@ -31,6 +33,15 @@ int main() {
   const int thread_value = pool_result->get();
   pool.shutdown();
 
+  cppkit::container::SmallVector<int, 4> values;
+  values.push_back(coro_value);
+  values.push_back(thread_value);
+
+  cppkit::container::SlotMap<int> slots;
+  auto key = slots.insert(values[0]);
+  const bool containers_ok =
+      values.size() == 2 && slots.try_get(key) != nullptr && *slots.try_get(key) == 42;
+
   logger->info("CppKit package consumer OK (version {}, coro {}, thread {})",
                cppkit::version_string(), coro_value, thread_value);
 
@@ -38,5 +49,5 @@ int main() {
   (void)loop;
 
   cppkit::log::shutdown();
-  return coro_value == 42 && thread_value == 42 ? 0 : 1;
+  return coro_value == 42 && thread_value == 42 && containers_ok ? 0 : 1;
 }

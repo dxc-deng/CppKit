@@ -1,4 +1,12 @@
 #include <cppkit/ThreadPool.h>
+#include <cppkit/container/DynamicBitset.h>
+#include <cppkit/container/LruCache.h>
+#include <cppkit/container/RingBuffer.h>
+#include <cppkit/container/SegmentedVector.h>
+#include <cppkit/container/SlotMap.h>
+#include <cppkit/container/SmallFlatMap.h>
+#include <cppkit/container/SmallVector.h>
+#include <cppkit/container/SpscQueue.h>
 #include <cppkit/coro/Task.h>
 #include <cppkit/coro/ThreadPoolRuntime.h>
 #include <cppkit/http/HttpParser.h>
@@ -427,6 +435,105 @@ void bench_coro(Suite& suite) {
 
 }  // namespace
 
+void bench_containers(Suite& suite) {
+  using namespace cppkit::container;
+
+  suite.throughput("container.small_vector_push8", 200000, 8, [] {
+    SmallVector<int, 8> values;
+    int sum = 0;
+    for (int i = 0; i < 8; ++i) {
+      values.push_back(i);
+      sum += values.back();
+    }
+    keep(&sum);
+  });
+
+  suite.throughput("container.vector_push8", 200000, 8, [] {
+    std::vector<int> values;
+    values.reserve(8);
+    int sum = 0;
+    for (int i = 0; i < 8; ++i) {
+      values.push_back(i);
+      sum += values.back();
+    }
+    keep(&sum);
+  });
+
+  RingBuffer<int> ring(16);
+  suite.throughput("container.ring_buffer_push_pop16", 200000, 16, [&ring] {
+    for (int i = 0; i < 16; ++i) {
+      (void)ring.try_push(i);
+    }
+    for (int i = 0; i < 16; ++i) {
+      (void)ring.try_pop();
+    }
+  });
+
+  SmallFlatMap<int, int, 16> flat;
+  for (int i = 0; i < 16; ++i) {
+    flat.try_emplace(i, i * 2);
+  }
+  suite.throughput("container.small_flat_map_lookup16", 300000, 16, [&flat] {
+    int sum = 0;
+    for (int i = 0; i < 16; ++i) {
+      sum += flat.find(i)->second;
+    }
+    keep(&sum);
+  });
+
+  SlotMap<int> slots;
+  suite.throughput("container.slot_map_insert_erase16", 100000, 16, [&slots] {
+    std::vector<SlotKey> keys;
+    keys.reserve(16);
+    for (int i = 0; i < 16; ++i) {
+      keys.push_back(slots.insert(i));
+    }
+    for (SlotKey key : keys) {
+      (void)slots.erase(key);
+    }
+  });
+
+  LruCache<int, int> lru(64);
+  suite.throughput("container.lru_put_get16", 100000, 16, [&lru] {
+    for (int i = 0; i < 16; ++i) {
+      lru.put(i, i);
+    }
+    int sum = 0;
+    for (int i = 0; i < 16; ++i) {
+      sum += *lru.get(i);
+    }
+    keep(&sum);
+  });
+
+  SegmentedVector<int, 256> segmented;
+  suite.throughput("container.segmented_vector_push16", 200000, 16, [&segmented] {
+    for (int i = 0; i < 16; ++i) {
+      segmented.push_back(i);
+    }
+    segmented.clear();
+  });
+
+  SpscQueue<int> spsc(1024);
+  suite.throughput("container.spsc_push_pop16", 300000, 16, [&spsc] {
+    for (int i = 0; i < 16; ++i) {
+      (void)spsc.try_push(i);
+    }
+    int value = 0;
+    for (int i = 0; i < 16; ++i) {
+      (void)spsc.try_pop(value);
+    }
+    keep(&value);
+  });
+
+  DynamicBitset bits(128);
+  suite.throughput("container.dynamic_bitset_set128", 200000, 128, [&bits] {
+    for (std::size_t i = 0; i < 128; ++i) {
+      bits.set(i, (i & 1U) == 0);
+    }
+    keep(bits.words().data());
+  });
+}
+
 int main(int argc, char** argv) {
   std::string filter;
   for (int i = 1; i < argc; ++i) {
@@ -446,5 +553,6 @@ int main(int argc, char** argv) {
   bench_websocket(suite);
   bench_network(suite);
   bench_coro(suite);
+  bench_containers(suite);
   return 0;
 }

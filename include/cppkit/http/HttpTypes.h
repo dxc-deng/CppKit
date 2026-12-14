@@ -1,10 +1,12 @@
 #pragma once
 
+#include <cppkit/container/SmallVector.h>
+
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace cppkit::http {
 
@@ -45,12 +47,12 @@ class HttpHeaders {
   bool contains(std::string_view name) const;
   bool erase(std::string_view name);
   bool empty() const noexcept { return entries_.empty(); }
-  const std::vector<std::pair<std::string, std::string>>& entries() const noexcept {
-    return entries_;
+  std::span<const std::pair<std::string, std::string>> entries() const noexcept {
+    return {entries_.data(), entries_.size()};
   }
 
  private:
-  std::vector<std::pair<std::string, std::string>> entries_;
+  container::SmallVector<std::pair<std::string, std::string>, 4> entries_;
 };
 
 struct HttpRequest {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppkit/container/RingBuffer.h>
 #include <cppkit/log/OverflowPolicy.h>
 #include <cppkit/log/Sink.h>
 
@@ -7,7 +8,6 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -47,7 +47,7 @@ class AsyncSink : public Sink {
   std::condition_variable work_available_;
   std::condition_variable space_available_;
   std::condition_variable idle_;
-  std::deque<LogRecord> queue_;
+  container::RingBuffer<LogRecord> queue_;
   std::uint64_t flush_requested_ = 0;
   std::uint64_t flush_completed_ = 0;
   bool stopping_ = false;

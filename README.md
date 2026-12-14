@@ -3,11 +3,12 @@
 English | [简体中文](README.zh-CN.md)
 
 CppKit is a small C++23 toolkit for Linux and Windows, built as a single
-library with five grouped components:
+library with six grouped components:
 
 | Component | Public header | Namespace | Description |
 | --- | --- | --- | --- |
 | ThreadPool | `include/cppkit/ThreadPool.h` | `cppkit` | Thread pool with bounded/unbounded queues, priorities, delayed tasks, cancellation, metrics, and dynamic scaling. |
+| container | `include/cppkit/container` | `cppkit::container` | SmallVector, RingBuffer, IntrusiveList, SlotMap, SmallFlatMap, SPSC/MPMC queues, LRU, SegmentedVector, DynamicBitset. |
 | log | `include/cppkit/log` | `cppkit::log` | Structured, thread-safe logging with format strings, composable sinks, rotation, and optional async output. |
 | coro | `include/cppkit/coro` | `cppkit::coro` | Lazy `Task<T>`, sync/async generators, channels and `select`, `Strand`, thread-pool runtime, semaphores, scopes, and async mutexes. |
 | net | `include/cppkit/net` | `cppkit::net` | epoll/select reactor, TCP/UDP/Unix sockets, IPv4/IPv6, timers, metrics, and coroutine adapters. |
@@ -17,23 +18,27 @@ All components are compiled into the single CMake target `CppKit::cppkit`.
 Their internal layering is:
 
 ```text
-ThreadPool   log
+container   ThreadPool   log
 
 coro    (uses ThreadPool + log)
     |
 net     (uses coro + log)
     |
-http    (uses net + log)
+http    (uses net + log + container)
 ```
 
 Public headers stay grouped by component:
 
 ```cpp
 #include <cppkit/ThreadPool.h>
+#include <cppkit/container/SmallVector.h>
 #include <cppkit/log/Logging.h>
 #include <cppkit/coro/Task.h>
 #include <cppkit/net/TcpServer.h>
 ```
+
+Container semantics and benchmarks are documented in
+[docs/containers.md](docs/containers.md).
 
 ## Requirements
 

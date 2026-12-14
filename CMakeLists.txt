@@ -199,7 +199,7 @@ install(FILES
   "${CPPKIT_GENERATED_INCLUDE_DIR}/cppkit/Version.h"
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/cppkit)
 install(FILES README.md README.zh-CN.md LICENSE TODO.md
-  docs/error-model.md docs/testing.md
+  docs/error-model.md docs/testing.md docs/containers.md
   DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 install(EXPORT CppKitTargets

@@ -4,7 +4,8 @@
 
 | 层级 | 位置 | 说明 |
 | --- | --- | --- |
-| 单元测试 | `tests/` | 自研轻量 harness，无第三方测试框架依赖 |
+| 单元测试 | `tests/`、`tests/container` | 自研轻量 harness，无第三方测试框架依赖 |
+| 容器测试 | `tests/container` | 内联/堆切换、环绕、generation、并发队列、LRU、分块存储 |
 | 集成测试 | `tests/net`、`tests/http` | 本机 loopback TCP/UDP/Unix socket、HTTP/WebSocket server/client |
 | 并发与生命周期 | ThreadPool/Coro/Net 测试 | 随机取消风暴、连接 churn、重连、超时、背压、带活跃连接析构 |
 | HTTP 客户端 | `tests/http/test_http_client.cpp` | keep-alive 复用、读超时、256 KiB body 往返 |
@@ -13,7 +14,7 @@
 | Fuzz | `fuzz/` | libFuzzer 覆盖 HTTP/1.x 与 WebSocket 解析器 |
 | 重复压力 | CI stress + nightly | `ctest --repeat until-fail:N` |
 
-当前共有 6 个 CTest 目标、197 个测试用例。
+当前共有 7 个 CTest 目标、225 个测试用例。
 
 ## 本地命令
 
@@ -57,8 +58,8 @@ gcovr --root . \
 
 CI 使用 gcovr 生成文本、JSON、XML 和 HTML 报告，并上传 artifact。当前基线约为：
 
-- 行覆盖率：约 78%
-- 分支覆盖率：约 45%
+- 行覆盖率：约 79%
+- 分支覆盖率：约 46%
 
 CI 门槛暂定为行覆盖 70%、分支覆盖 40%，用于防止明显回退。
 

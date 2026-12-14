@@ -223,7 +223,7 @@
 ## 测试体系增强（已完成）
 
 - [x] 新增 `coverage` preset 和 `CPPKIT_COVERAGE`，CI 使用 gcovr 生成文本、JSON、
-  XML、HTML 报告并上传 artifact；当前基线约行覆盖 78%、分支覆盖 45%，门槛为
+  XML、HTML 报告并上传 artifact；当前基线约行覆盖 79%、分支覆盖 46%，门槛为
   70%/40%。
 - [x] 新增 HTTP/1.x 与 WebSocket parser libFuzzer target、fuzz 文档和
   `CPPKIT_BUILD_FUZZERS`；CI 每次 push 运行 30 秒 smoke。
@@ -237,6 +237,17 @@
 - [x] 新增 HTTP 客户端测试：keep-alive 连接复用、读超时、256 KiB body 往返。
 - [x] 新增 Windows ASan CI，以及 Windows 安装 + package consumer 验证。
 - [x] TestHarness 增加 `EXPECT_THROW` / `EXPECT_NO_THROW`。
+
+## 容器扩充（M1–M5 已完成）
+
+- [x] M1：`SmallVector<T, N>`、`RingBuffer<T>`、`IntrusiveList<T>`。
+- [x] M2：`HttpHeaders` 使用 `SmallVector`，`AsyncSink` 使用 `RingBuffer`，
+  `LruCache` 使用 `IntrusiveList`。
+- [x] M3：`SlotMap<T>`（generation key）、`SmallFlatMap` / `SmallFlatSet`。
+- [x] M4：`SpscQueue<T>` 无锁有界队列、`MpmcQueue<T>` 可关闭阻塞队列。
+- [x] M5：`LruCache`、`SegmentedVector`、`DynamicBitset`。
+- [x] 新增 `cppkit_container_tests`（27 个用例）和容器 benchmark。
+- [x] 文档：[docs/containers.md](docs/containers.md)。
 
 ## 性能与基准（已完成）
 

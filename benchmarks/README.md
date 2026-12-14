@@ -31,6 +31,15 @@ cmake --build --preset bench -j
 | `net.tcp_echo_64/1` | 本机 TCP echo 单次往返延迟 |
 | `net.tcp_echo_batch_64/1` | 64 条消息流水线发送后的单条吞吐 |
 | `coro.spawn_join/4` | 4 线程 Runtime 上 `spawn` + `join` 空任务 |
+| `container.small_vector_push8` | 8 个 int 内联 `SmallVector` push |
+| `container.vector_push8` | 同规模 `std::vector` 对照 |
+| `container.ring_buffer_push_pop16` | 固定容量 RingBuffer push/pop |
+| `container.small_flat_map_lookup16` | 16 项 SmallFlatMap 查找 |
+| `container.slot_map_insert_erase16` | SlotMap 插入/删除 |
+| `container.lru_put_get16` | LruCache put/get |
+| `container.segmented_vector_push16` | SegmentedVector 追加 |
+| `container.spsc_push_pop16` | SpscQueue 单线程 push/pop |
+| `container.dynamic_bitset_set128` | DynamicBitset 128 位写入 |
 
 ## 测试环境
 

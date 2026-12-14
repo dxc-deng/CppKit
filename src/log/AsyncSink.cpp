@@ -11,7 +11,8 @@ AsyncSink::AsyncSink(std::shared_ptr<Sink> target, std::size_t queue_capacity,
                      OverflowPolicy overflow)
     : target_(std::move(target)),
       capacity_(queue_capacity == 0 ? 1 : queue_capacity),
-      overflow_(overflow) {
+      overflow_(overflow),
+      queue_(capacity_) {
   if (!target_) {
     throw std::invalid_argument("AsyncSink requires a non-null target sink");
   }
@@ -42,11 +43,11 @@ void AsyncSink::log(const LogRecord& record) {
     return;
   }
 
-  if (queue_.size() >= capacity_) {
+  if (queue_.full()) {
     switch (overflow_) {
       case OverflowPolicy::k_block:
         space_available_.wait(lock, [this] {
-          return queue_.size() < capacity_ || stopping_;
+          return !queue_.full() || stopping_;
         });
         if (stopping_) {
           dropped_.fetch_add(1, std::memory_order_relaxed);
@@ -57,13 +58,13 @@ void AsyncSink::log(const LogRecord& record) {
         dropped_.fetch_add(1, std::memory_order_relaxed);
         return;
       case OverflowPolicy::k_discard_oldest:
-        queue_.pop_front();
+        (void)queue_.try_pop();
         dropped_.fetch_add(1, std::memory_order_relaxed);
         break;
     }
   }
 
-  queue_.push_back(record);
+  (void)queue_.try_push(record);
   work_available_.notify_one();
 }
 
@@ -101,13 +102,14 @@ void AsyncSink::run() {
     });
 
     if (!queue_.empty()) {
-      LogRecord record = std::move(queue_.front());
-      queue_.pop_front();
+      auto record = queue_.try_pop();
       lock.unlock();
       space_available_.notify_one();
-      try {
-        target_->log(record);
-      } catch (...) {
+      if (record) {
+        try {
+          target_->log(*record);
+        } catch (...) {
+        }
       }
       lock.lock();
       continue;

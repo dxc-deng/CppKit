@@ -174,7 +174,9 @@ jobs:
       - name: Build
         run: cmake --build --preset bench -j "$(nproc)"
       - name: Smoke run
-        run: ./build/bench/benchmarks/cppkit_benchmarks --filter=thread_pool.post_empty/1
+        run: |
+          ./build/bench/benchmarks/cppkit_benchmarks --filter=thread_pool.post_empty/1
+          ./build/bench/benchmarks/cppkit_benchmarks --filter=container.small_vector_push8
 
   windows:
     name: Windows (MSVC, select)
