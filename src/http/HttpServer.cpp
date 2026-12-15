@@ -21,6 +21,7 @@ net::TcpServer::Options make_tcp_options(const HttpServer::Options& options) {
   tcp.thread_num = options.thread_num;
   tcp.idle_timeout = options.idle_timeout;
   tcp.max_connections = options.max_connections;
+  tcp.connection_filter_factory = options.connection_filter_factory;
   return tcp;
 }
 

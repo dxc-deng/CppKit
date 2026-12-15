@@ -1,9 +1,12 @@
 #include <cppkit/tls/Tls.h>
 
+#include "ContextImpl.h"
+
 #include <cppkit/net/Stream.h>
 
 #include <openssl/err.h>
 #include <openssl/ssl.h>
+#include <openssl/x509v3.h>
 
 #include <algorithm>
 #include <chrono>
@@ -64,6 +67,7 @@ Result<void> handshake(SSL* ssl, net::TcpStream& socket, bool server,
   const auto deadline = infinite ? Clock::time_point::max()
                                  : Clock::now() + timeout;
   for (;;) {
+    ERR_clear_error();
     const int result = server ? SSL_accept(ssl) : SSL_connect(ssl);
     if (result == 1) {
       return cppkit::ok();
@@ -92,16 +96,6 @@ Result<void> handshake(SSL* ssl, net::TcpStream& socket, bool server,
 }
 
 }  // namespace
-
-struct Context::Impl {
-  explicit Impl(SSL_CTX* value) : context(value) {}
-  ~Impl() {
-    if (context != nullptr) {
-      SSL_CTX_free(context);
-    }
-  }
-  SSL_CTX* context = nullptr;
-};
 
 struct Stream::Impl {
   ~Impl() {
@@ -211,9 +205,24 @@ Result<Stream> Stream::connect(Context& context, const net::InetAddress& address
   SSL_set_fd(impl->ssl, impl->socket->fd());
   if (!server_name.empty()) {
     const std::string name(server_name);
-    (void)SSL_ctrl(impl->ssl, SSL_CTRL_SET_TLSEXT_HOSTNAME,
-                   TLSEXT_NAMETYPE_host_name, const_cast<char*>(name.c_str()));
-    (void)SSL_set1_host(impl->ssl, name.c_str());
+    in_addr ipv4{};
+    in6_addr ipv6{};
+    if (::inet_pton(AF_INET, name.c_str(), &ipv4) == 1 ||
+        ::inet_pton(AF_INET6, name.c_str(), &ipv6) == 1) {
+      X509_VERIFY_PARAM* param = SSL_get0_param(impl->ssl);
+      if (param == nullptr ||
+          X509_VERIFY_PARAM_set1_ip_asc(param, name.c_str()) != 1) {
+        return openssl_failure<Stream>(cppkit::errc::k_invalid_value,
+                                       "TLS IP verification setup failed");
+      }
+    } else {
+      (void)SSL_ctrl(impl->ssl, SSL_CTRL_SET_TLSEXT_HOSTNAME,
+                     TLSEXT_NAMETYPE_host_name, const_cast<char*>(name.c_str()));
+      if (SSL_set1_host(impl->ssl, name.c_str()) != 1) {
+        return openssl_failure<Stream>(cppkit::errc::k_invalid_value,
+                                       "TLS hostname verification setup failed");
+      }
+    }
   }
 
   auto status = handshake(impl->ssl, *impl->socket, false, timeout);
@@ -263,6 +272,7 @@ Result<std::size_t> Stream::read(void* data, std::size_t size) {
   const int request = static_cast<int>(std::min<std::size_t>(
       size, static_cast<std::size_t>(std::numeric_limits<int>::max())));
   for (;;) {
+    ERR_clear_error();
     const int result = SSL_read(impl_->ssl, data, request);
     if (result > 0) {
       return static_cast<std::size_t>(result);
@@ -306,6 +316,7 @@ Result<std::size_t> Stream::write(const void* data, std::size_t size) {
   const int request = static_cast<int>(std::min<std::size_t>(
       size, static_cast<std::size_t>(std::numeric_limits<int>::max())));
   for (;;) {
+    ERR_clear_error();
     const int result = SSL_write(impl_->ssl, data, request);
     if (result > 0) {
       return static_cast<std::size_t>(result);
@@ -361,6 +372,12 @@ void Stream::close() noexcept {
 bool Stream::valid() const noexcept {
   return impl_ && impl_->ssl != nullptr && impl_->socket &&
          impl_->socket->valid();
+}
+
+void Stream::set_timeout(std::chrono::milliseconds timeout) noexcept {
+  if (impl_) {
+    impl_->timeout = timeout;
+  }
 }
 
 }  // namespace cppkit::tls

@@ -3,6 +3,7 @@
 #include <cppkit/Error.h>
 #include <cppkit/net/Buffer.h>
 #include <cppkit/net/Callbacks.h>
+#include <cppkit/net/ConnectionFilter.h>
 #include <cppkit/net/InetAddress.h>
 #include <cppkit/net/Socket.h>
 #include <cppkit/net/TimerId.h>
@@ -91,6 +92,14 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
                     std::chrono::milliseconds idle_timeout,
                     std::chrono::milliseconds write_timeout);
 
+  // Installs a transport byte filter (for example TLS). Must be called in the
+  // connection loop thread before connect_established(). When set, socket reads
+  // and writes are piped through the filter; message callbacks only observe
+  // decoded plaintext.
+  void set_connection_filter(std::unique_ptr<ConnectionFilter> filter) {
+    filter_ = std::move(filter);
+  }
+
   // 0 means unlimited. When appending would exceed the limit, the connection
   // is closed instead of growing the output buffer without bound.
   void set_max_output_buffer_size(size_t max_size) { max_output_buffer_size_ = max_size; }
@@ -117,6 +126,7 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
   void handle_error();
 
   Status send_in_loop(std::string_view message);
+  Status send_raw_in_loop(std::string_view message);
   void report_error(Error error) noexcept;
   void shutdown_in_loop();
   void force_close_in_loop();
@@ -141,7 +151,9 @@ class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
   InetAddress local_address_;
   InetAddress peer_address_;
   Buffer input_buffer_;
+  Buffer raw_buffer_;
   Buffer output_buffer_;
+  std::unique_ptr<ConnectionFilter> filter_;
   size_t high_water_mark_ = 64 * 1024 * 1024;
   size_t low_water_mark_ = 0;
   size_t max_output_buffer_size_ = 64 * 1024 * 1024;

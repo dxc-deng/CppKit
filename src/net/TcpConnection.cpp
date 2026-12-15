@@ -145,7 +145,9 @@ void TcpConnection::handle_read(ReceiveTime receive_time) {
 
   int saved_error = 0;
   const bool input_was_empty = input_buffer_.readable_bytes() == 0;
-  const io_size n = input_buffer_.read_fd(channel_->fd(), &saved_error);
+  const io_size n = filter_ != nullptr
+                        ? raw_buffer_.read_fd(channel_->fd(), &saved_error)
+                        : input_buffer_.read_fd(channel_->fd(), &saved_error);
   if (n > 0) {
     bytes_read_.fetch_add(static_cast<std::uint64_t>(n), std::memory_order_relaxed);
     notify_data(static_cast<std::uint64_t>(n), 0);
@@ -153,7 +155,29 @@ void TcpConnection::handle_read(ReceiveTime receive_time) {
     if (input_was_empty) {
       arm_read_timer();
     }
-    if (message_callback_) {
+    bool peer_closed = false;
+    if (filter_ != nullptr) {
+      const std::string wire = raw_buffer_.retrieve_all_as_string();
+      std::string plaintext;
+      std::string reply;
+      Status status = filter_->on_read(wire, plaintext, reply);
+      if (!status) {
+        report_error(status.error());
+        force_close();
+        return;
+      }
+      if (!reply.empty()) {
+        status = send_raw_in_loop(reply);
+        if (!status) {
+          return;
+        }
+      }
+      if (!plaintext.empty()) {
+        input_buffer_.append(plaintext);
+      }
+      peer_closed = filter_->peer_closed();
+    }
+    if (message_callback_ && input_buffer_.readable_bytes() > 0) {
       try {
         message_callback_(shared_from_this(), &input_buffer_, receive_time);
       } catch (...) {
@@ -165,6 +189,9 @@ void TcpConnection::handle_read(ReceiveTime receive_time) {
     if (input_buffer_.readable_bytes() == 0) {
       read_timer_.cancel();
       read_timer_ = TimerId();
+    }
+    if (peer_closed) {
+      handle_close();
     }
   } else if (n == 0) {
     handle_close();
@@ -317,6 +344,24 @@ Status TcpConnection::send_in_loop(std::string_view message) {
   if (state_.load() == State::k_disconnected) {
     return cppkit::fail(cppkit::errc::k_closed, name_);
   }
+  if (filter_ == nullptr) {
+    return send_raw_in_loop(message);
+  }
+
+  std::string wire;
+  const Status status = filter_->on_write(message, wire);
+  if (!status) {
+    report_error(status.error());
+    force_close();
+    return status;
+  }
+  return send_raw_in_loop(wire);
+}
+
+Status TcpConnection::send_raw_in_loop(std::string_view message) {
+  if (state_.load() == State::k_disconnected) {
+    return cppkit::fail(cppkit::errc::k_closed, name_);
+  }
 
   io_size written = 0;
   size_t remaining = message.size();
@@ -423,13 +468,32 @@ void TcpConnection::shutdown_in_loop() {
   if (state_.load() != State::k_disconnecting) {
     return;
   }
-  if (!channel_->is_writing()) {
-    try {
-      socket_.shutdown_write();
-    } catch (const std::system_error&) {
-      // Best-effort: the peer may already have reset or aborted the connection.
-      // Throwing here would escape an I/O callback and terminate the process.
+  if (channel_->is_writing()) {
+    return;
+  }
+  if (filter_ != nullptr) {
+    std::string wire;
+    Status status = filter_->on_shutdown(wire);
+    if (!status) {
+      report_error(status.error());
+      force_close_in_loop();
+      return;
     }
+    if (!wire.empty()) {
+      status = send_raw_in_loop(wire);
+      if (!status) {
+        return;
+      }
+      if (channel_->is_writing() || output_buffer_.readable_bytes() > 0) {
+        return;
+      }
+    }
+  }
+  try {
+    socket_.shutdown_write();
+  } catch (const std::system_error&) {
+    // Best-effort: the peer may already have reset or aborted the connection.
+    // Throwing here would escape an I/O callback and terminate the process.
   }
 }
 

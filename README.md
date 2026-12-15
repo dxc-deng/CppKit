@@ -299,7 +299,11 @@ unix_socket.listen();
 
 `HttpServer` and `HttpClient` implement HTTP/1.1: request/response parsing,
 Content-Length and chunked bodies, keep-alive, HEAD, and exact-path routing.
-TLS is not included; use `http://` URLs.
+HTTPS is available through the optional `CppKit::tls` component
+(`CPPKIT_WITH_TLS=ON`) by supplying a `transport_factory` to `HttpClientOptions`
+or a `connection_filter_factory` to `HttpServer::Options`; see
+[docs/net-application.md](docs/net-application.md). Without it, use `http://`
+URLs.
 
 ```cpp
 #include <cppkit/http/HttpClient.h>
@@ -384,8 +388,9 @@ if (message && *message) {
 
 Supported: masking, fragmentation, ping/pong, close handshake, text/binary
 frames, UTF-8 and close-code validation, subprotocol negotiation, path
-validation, and message size limits. Not included: permessage-deflate and
-`wss://` (TLS).
+validation, and message size limits. `wss://` is available through the optional
+`CppKit::tls` component (`make_websocket_transport_factory` /
+`make_server_filter_factory`). Not included: permessage-deflate.
 
 See [examples/http/ws_echo_server.cpp](examples/http/ws_echo_server.cpp) and
 [examples/http/ws_client.cpp](examples/http/ws_client.cpp).

@@ -194,3 +194,13 @@ TEST(WebSocketServer, DestroyWithOpenConnection) {
   EXPECT_TRUE(closed.has_value());
   EXPECT_FALSE(closed->has_value());
 }
+
+TEST(WebSocketClient, WssWithoutTransportFactoryIsUnsupported) {
+  WebSocketClient client;
+  auto status = client.connect("wss://127.0.0.1:1/");
+  EXPECT_FALSE(status.has_value());
+  if (!status) {
+    EXPECT_EQ(status.error().code(),
+              cppkit::make_error_code(cppkit::errc::k_unsupported));
+  }
+}

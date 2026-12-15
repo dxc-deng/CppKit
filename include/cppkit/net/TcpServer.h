@@ -54,6 +54,8 @@ class TcpServer {
     int send_buffer_size = 0;
     // 0 means unlimited. Excess accepted sockets are closed immediately.
     std::size_t max_connections = 0;
+    // Optional per-connection transport filter factory (for example TLS).
+    ConnectionFilterFactory connection_filter_factory;
   };
 
   struct Metrics {

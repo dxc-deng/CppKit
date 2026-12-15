@@ -30,6 +30,9 @@ class HttpServer {
     bool keep_alive = true;
     std::chrono::milliseconds idle_timeout{60000};
     std::size_t max_connections = 0;
+    // Optional transport filter factory (TLS) from the CppKit::tls component.
+    // The filter runs the handshake before HTTP bytes are parsed.
+    net::ConnectionFilterFactory connection_filter_factory;
   };
 
   using Handler = std::function<void(const HttpRequest&, HttpResponse&)>;

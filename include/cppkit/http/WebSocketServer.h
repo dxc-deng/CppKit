@@ -64,6 +64,9 @@ class WebSocketServer {
     std::vector<std::string> subprotocols;
     std::size_t max_header_bytes = 64 * 1024;
     std::size_t max_message_bytes = 16 * 1024 * 1024;
+    // Optional transport filter factory (TLS) from the CppKit::tls component.
+    // The filter runs the handshake before the HTTP upgrade is parsed.
+    net::ConnectionFilterFactory connection_filter_factory;
   };
 
   using OpenHandler = std::function<void(const WebSocketConnection::Ptr&)>;

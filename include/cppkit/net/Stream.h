@@ -3,6 +3,7 @@
 #include <cppkit/Error.h>
 #include <cppkit/coro/Task.h>
 #include <cppkit/net/Buffer.h>
+#include <cppkit/net/ByteStream.h>
 #include <cppkit/net/CoroConnection.h>
 #include <cppkit/net/InetAddress.h>
 #include <cppkit/net/Platform.h>
@@ -19,27 +20,27 @@ namespace cppkit::net {
 
 // Synchronous byte stream over a connected socket. Timeout 0 means wait
 // indefinitely for readiness; a positive timeout applies to each read/write.
-class Stream {
+class Stream : public ByteStream {
  public:
   Stream(const Stream&) = delete;
   Stream& operator=(const Stream&) = delete;
 
-  virtual ~Stream() = default;
+  ~Stream() override = default;
 
-  Result<std::size_t> read(void* data, std::size_t size);
-  Result<std::size_t> write(const void* data, std::size_t size);
-  Status write_all(std::string_view data);
+  Result<std::size_t> read(void* data, std::size_t size) override;
+  Result<std::size_t> write(const void* data, std::size_t size) override;
+  Status write_all(std::string_view data) override;
 
   Result<void> wait_readable(
       std::chrono::milliseconds timeout = std::chrono::milliseconds{0});
   Result<void> wait_writable(
       std::chrono::milliseconds timeout = std::chrono::milliseconds{0});
 
-  void close() noexcept;
-  bool valid() const noexcept { return socket_.valid(); }
+  void close() noexcept override;
+  bool valid() const noexcept override { return socket_.valid(); }
   socket_t fd() const noexcept { return socket_.fd(); }
 
-  void set_timeout(std::chrono::milliseconds timeout) noexcept {
+  void set_timeout(std::chrono::milliseconds timeout) noexcept override {
     timeout_ = timeout;
   }
   std::chrono::milliseconds timeout() const noexcept { return timeout_; }

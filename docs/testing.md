@@ -16,8 +16,9 @@
 | Fuzz | `fuzz/` | libFuzzer 覆盖 HTTP/1.x 与 WebSocket 解析器 |
 | 重复压力 | CI stress + nightly | `ctest --repeat until-fail:N` |
 
-当前核心构建包含 8 个 CTest 目标、247 个测试用例；启用 `CPPKIT_WITH_TLS=ON`
-时额外增加 `cppkit_tls_tests` 的 2 个用例。
+当前核心构建包含 8 个 CTest 目标、249 个测试用例；启用 `CPPKIT_WITH_TLS=ON`
+时额外增加 `cppkit_tls_tests` 的 6 个用例（原始 TLS 握手、HTTPS 往返与
+keep-alive、HTTPS 超时、非法客户端拒绝、WSS 回显）。
 
 ## 本地命令
 
@@ -96,7 +97,7 @@ CI 每次 push 运行 30 秒 smoke；nightly workflow 运行 300 秒。
 | Sanitizers (asan-ubsan) | Debug，ASan + UBSan |
 | Sanitizers (tsan) | Debug，TSan |
 | Shared libraries | Release 动态库 |
-| TLS (OpenSSL) | 可选 `CppKit::tls` 构建与客户端/服务端握手测试 |
+| TLS (OpenSSL) | 可选 `CppKit::tls` 构建，TLS/HTTPS/WSS 客户端与服务端集成测试 |
 | Coverage (gcovr) | Debug + 覆盖率门槛 |
 | Repeat stress | Debug，`--schedule-random` 且全量测试重复 3 次 |
 | Parser fuzz smoke | Clang 19，HTTP/WebSocket 各 30 秒 |

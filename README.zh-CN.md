@@ -292,7 +292,11 @@ unix_socket.listen();
 ## HTTP 快速开始
 
 `HttpServer` 和 `HttpClient` 实现 HTTP/1.1：请求/响应解析、Content-Length 与
-chunked body、keep-alive、HEAD 和精确路径路由。不包含 TLS，使用 `http://` URL。
+chunked body、keep-alive、HEAD 和精确路径路由。HTTPS 由可选 `CppKit::tls`
+组件提供（`CPPKIT_WITH_TLS=ON`）：客户端在 `HttpClientOptions` 中配置
+`transport_factory`，服务端在 `HttpServer::Options` 中配置
+`connection_filter_factory`，详见
+[docs/net-application.md](docs/net-application.md)。未启用时使用 `http://` URL。
 
 ```cpp
 #include <cppkit/http/HttpClient.h>
@@ -376,8 +380,9 @@ if (message && *message) {
 ```
 
 支持：masking、分片、ping/pong、close 握手、text/binary、UTF-8 与 close code
-校验、子协议协商、路径校验和消息大小限制。暂不支持 permessage-deflate 和
-`wss://`（TLS）。
+校验、子协议协商、路径校验和消息大小限制。`wss://` 由可选 `CppKit::tls`
+组件提供（`make_websocket_transport_factory` / `make_server_filter_factory`）。
+暂不支持 permessage-deflate。
 
 示例见 [examples/http/ws_echo_server.cpp](examples/http/ws_echo_server.cpp) 和
 [examples/http/ws_client.cpp](examples/http/ws_client.cpp)。

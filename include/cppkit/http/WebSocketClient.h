@@ -2,11 +2,13 @@
 
 #include <cppkit/Error.h>
 #include <cppkit/http/WebSocketFrame.h>
+#include <cppkit/net/ByteStream.h>
 #include <cppkit/net/Platform.h>
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,10 +22,12 @@ struct WebSocketClientOptions {
   std::size_t max_header_bytes = 64 * 1024;
   std::size_t max_message_bytes = 16 * 1024 * 1024;
   std::vector<std::string> subprotocols;
+  // Required for wss://. Optional for ws:// (defaults to plain TCP).
+  net::ByteStreamTransportFactory transport_factory;
 };
 
-// Synchronous RFC 6455 client (ws:// only). receive() blocks until a data
-// message arrives, the peer closes, or the read timeout expires.
+// Synchronous RFC 6455 client for ws:// and wss://. receive() blocks until a
+// data message arrives, the peer closes, or the read timeout expires.
 class WebSocketClient {
  public:
   explicit WebSocketClient(WebSocketClientOptions options = {});
@@ -56,7 +60,7 @@ class WebSocketClient {
   void close_socket() noexcept;
 
   WebSocketClientOptions options_;
-  net::socket_t fd_ = net::k_invalid_socket;
+  std::unique_ptr<net::ByteStream> stream_;
   WebSocketFrameParser parser_{false};
   std::string protocol_;
   bool connected_ = false;

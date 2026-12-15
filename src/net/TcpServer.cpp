@@ -232,6 +232,43 @@ void TcpServer::new_connection(socket_t sockfd, const InetAddress& peer_address)
 
   auto connection = std::make_shared<TcpConnection>(io_loop, connection_name, std::move(socket),
                                                     local_address, peer_address);
+  if (options_.connection_filter_factory) {
+    try {
+      auto filter = options_.connection_filter_factory();
+      if (filter == nullptr) {
+        const Error error(cppkit::make_error_code(cppkit::errc::k_invalid_state),
+                          "connection filter factory returned null");
+        if (error_handler_) {
+          try {
+            error_handler_(error);
+          } catch (...) {
+          }
+        } else {
+          try {
+            ::cppkit::log::error("TcpServer {}: {}", name_, error.message());
+          } catch (...) {
+          }
+        }
+        return;
+      }
+      connection->set_connection_filter(std::move(filter));
+    } catch (...) {
+      const Error error = from_exception(std::current_exception());
+      if (error_handler_) {
+        try {
+          error_handler_(error);
+        } catch (...) {
+        }
+      } else {
+        try {
+          ::cppkit::log::error("TcpServer {}: connection filter creation failed: {}", name_,
+                               error.message());
+        } catch (...) {
+        }
+      }
+      return;
+    }
+  }
   connection->set_connection_callback(connection_callback_);
   connection->set_message_callback(message_callback_);
   connection->set_write_complete_callback(write_complete_callback_);

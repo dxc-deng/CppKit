@@ -90,9 +90,9 @@
 
 ## Net 后续工作
 
-- [ ] TLS（当前环境缺少 libssl-dev / Windows OpenSSL 开发库，待依赖决策）。
 - [ ] HTTP/2。
-- [ ] WebSocket permessage-deflate、`wss://`。
+- [ ] WebSocket permessage-deflate。
+- [ ] 异步/协程 TLS 流（当前 TLS 提供同步 `Stream` 与 EventLoop 非阻塞服务端过滤器）。
 
 ## 通用线程池 — 已完成
 
@@ -252,7 +252,12 @@
 - [x] 可选 TLS：`CppKit::tls`（`CPPKIT_WITH_TLS` 默认 OFF，
   `CPPKIT_TLS_BACKEND=openssl`），OpenSSL 客户端/服务端握手与字节流；
   Schannel 接口保留、暂未实现。
+- [x] TLS 集成：新增无依赖 `net::ByteStream` / `net::ConnectionFilter`；
+  `HttpClient` 支持 `https://`、`WebSocketClient` 支持 `wss://`；
+  `HttpServer` / `WebSocketServer` 通过非阻塞服务端过滤器支持 HTTPS/WSS；
+  证书主机名/IP 校验、keep-alive、超时、close_notify 全部贯通。
 - [x] 测试与文档：新增 Stream/HTTP app/ops/ConfigStore/Schema/TLS 测试，
+  以及 HTTPS/WSS 往返、超时、非法客户端、主机名校验测试；
   [docs/net-application.md](docs/net-application.md)、
   [docs/config.md](docs/config.md) 更新。
 
@@ -293,7 +298,7 @@
   Linux/Windows CI；clang job 使用 Clang 19，避免 Clang 18 将
   `__cpp_concepts` 报告为 201907L 导致 libstdc++ 隐藏 `std::expected`。
 - [ ] 连接数/长时间基准（当前已有单次 echo 基准）。
-- [ ] 评估 TLS 依赖方案（OpenSSL / Schannel / 其他）。
+- [ ] Schannel TLS 后端（接口已保留，当前仅实现 OpenSSL）。
 
 ## P2 — 进阶
 

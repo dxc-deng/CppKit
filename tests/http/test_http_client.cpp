@@ -91,3 +91,12 @@ TEST(HttpClient, LargeBodyRoundTrip) {
 
   server.stop();
 }
+
+TEST(HttpClient, HttpsWithoutTransportFactoryIsUnsupported) {
+  HttpClient client;
+  auto response = client.get("https://127.0.0.1:1/");
+  EXPECT_FALSE(response.has_value());
+  if (!response) {
+    EXPECT_EQ(response.error().code(), make_error_code(errc::k_unsupported));
+  }
+}

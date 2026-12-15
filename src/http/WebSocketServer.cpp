@@ -69,6 +69,7 @@ std::vector<std::string> split_tokens(std::string_view value) {
 net::TcpServer::Options make_tcp_options(const WebSocketServer::Options& options) {
   net::TcpServer::Options tcp;
   tcp.thread_num = options.thread_num;
+  tcp.connection_filter_factory = options.connection_filter_factory;
   return tcp;
 }
 

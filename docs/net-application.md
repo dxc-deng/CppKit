@@ -121,7 +121,8 @@ if (!bucket.try_acquire()) {
 
 ## 可选 TLS 组件
 
-TLS 默认关闭，核心库不查找、不链接 OpenSSL：
+TLS 默认关闭，核心库不查找、不链接 OpenSSL。启用后生成 `CppKit::tls`，核心库
+仍然只暴露无依赖的 `ByteStream` / `ConnectionFilter` 抽象：
 
 ```bash
 cmake -S . -B build \
@@ -129,7 +130,7 @@ cmake -S . -B build \
   -DCPPKIT_TLS_BACKEND=openssl
 ```
 
-公共 API：
+### 基础 Context 与阻塞流
 
 ```cpp
 #include <cppkit/tls/Tls.h>
@@ -137,7 +138,6 @@ cmake -S . -B build \
 cppkit::tls::ContextOptions options;
 options.cert_file = "server.crt";
 options.key_file = "server.key";
-
 auto server_ctx = cppkit::tls::Context::server(options);
 
 cppkit::tls::ContextOptions client_options;
@@ -145,17 +145,80 @@ client_options.ca_file = "ca.crt";
 auto client_ctx = cppkit::tls::Context::client(client_options);
 
 auto stream = cppkit::tls::Stream::connect(
-    *client_ctx, address, "example.com", 5s);
+    *client_ctx, address, "example.com", std::chrono::seconds(5));
+```
+
+`Stream::connect` 会设置 SNI，并按主机名或 IP 字面量校验证书。
+
+### HTTPS 客户端
+
+`HttpClient` 通过 `ByteStreamTransportFactory` 接入 TLS；`https://` 不再由核心
+客户端直接实现，而是由可选 TLS 组件提供传输：
+
+```cpp
+#include <cppkit/http/HttpClient.h>
+#include <cppkit/tls/Http.h>
+
+cppkit::http::HttpClientOptions http_options;
+http_options.transport_factory =
+    cppkit::tls::make_http_transport_factory(*client_ctx);
+
+cppkit::http::HttpClient client(http_options);
+auto response = client.get("https://example.com/health");
+```
+
+- `http://` 在提供工厂时也会经工厂创建普通 TCP 流。
+- 未提供 `transport_factory` 时，`https://` 返回 `errc::k_unsupported`。
+- keep-alive 连接池按 scheme + host 复用 TLS 流，失效连接会自动重试一次。
+
+### HTTPS / WSS 服务端
+
+服务端 TLS 通过 `net::ConnectionFilter` 在 `TcpConnection` 的 I/O 循环内完成非阻塞
+握手、加解密和 close_notify，不引入阻塞调用：
+
+```cpp
+#include <cppkit/http/HttpServer.h>
+#include <cppkit/tls/Tls.h>
+
+auto server_ctx = cppkit::tls::Context::server(server_options);
+
+cppkit::http::HttpServer::Options http_options;
+http_options.connection_filter_factory =
+    cppkit::tls::make_server_filter_factory(*server_ctx);
+
+cppkit::http::HttpServer server(
+    &loop, cppkit::net::InetAddress("0.0.0.0", 443), "HttpsServer", http_options);
+```
+
+- `WebSocketServer::Options` 使用同一个 `connection_filter_factory` 即可支持 `wss://`。
+- 服务端使用 OpenSSL memory BIO，握手和读写全部运行在连接所属的 EventLoop 线程。
+- 握手阶段受 `idle_timeout` 约束；握手失败通过 `TcpServer` 的错误回调报告并关闭连接。
+- `Context` 必须比使用它的客户端、服务端和所有连接存活更久。
+
+### WSS 客户端
+
+```cpp
+#include <cppkit/http/WebSocketClient.h>
+#include <cppkit/tls/WebSocket.h>
+
+cppkit::http::WebSocketClientOptions ws_options;
+ws_options.transport_factory =
+    cppkit::tls::make_websocket_transport_factory(*client_ctx);
+
+cppkit::http::WebSocketClient ws_client(ws_options);
+auto status = ws_client.connect("wss://example.com/ws");
 ```
 
 - `CPPKIT_TLS_BACKEND=auto|openssl`
 - Schannel 后端保留接口，当前未实现
 - 公共头文件不暴露 OpenSSL 类型
-- OpenSSL 后端失败统一映射为 `cppkit::Error`
+- OpenSSL 后端失败统一映射为 `cppkit::Error`（握手失败为 `k_handshake_failed`）
+- 服务端过滤器接口位于 `include/cppkit/net/ConnectionFilter.h`，核心不依赖 TLS 组件
 
 ## 测试
 
 - `tests/net/test_stream.cpp`
 - `tests/net/test_server_ops.cpp`
 - `tests/http/test_http_app.cpp`
-- `tests/tls/test_tls.cpp`（仅在 `CPPKIT_WITH_TLS=ON` 时构建）
+- `tests/tls/test_tls.cpp`（仅在 `CPPKIT_WITH_TLS=ON` 时构建，覆盖 TLS 握手、
+  HTTPS keep-alive/超时/非法客户端、证书主机名校验和 WSS 回显）
