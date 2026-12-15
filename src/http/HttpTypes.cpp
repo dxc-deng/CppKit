@@ -175,4 +175,15 @@ std::string HttpRequest::query() const {
   return separator == std::string::npos ? std::string() : target.substr(separator + 1);
 }
 
+const std::string* HttpRequest::find_param(std::string_view name) const {
+  const auto it = path_params.find(name);
+  return it == path_params.end() ? nullptr : &it->second;
+}
+
+std::string HttpRequest::param(std::string_view name,
+                               std::string_view fallback) const {
+  const std::string* value = find_param(name);
+  return value != nullptr ? *value : std::string(fallback);
+}
+
 }  // namespace cppkit::http

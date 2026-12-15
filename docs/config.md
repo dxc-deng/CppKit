@@ -120,6 +120,42 @@ const std::string text = config.to_string();  // 确定性排序
 `keys(section)` 和 `sections()` 用于遍历。`to_string()` 会自动为包含空白、注释
 字符、引号或反斜杠的值加引号。
 
+## 分层配置与校验
+
+```cpp
+auto store = cppkit::config::ConfigStoreBuilder()
+    .add_file("config/defaults.ini")
+    .add_file_if_exists("config/local.ini")
+    .add_env("APP_")
+    .add_cli(argc, argv)
+    .build();
+if (!store) {
+  log.error("store: {}", store.error().message());
+  return;
+}
+
+const int port = store->get_or<int>("server.port", 8080);
+```
+
+优先级按加入顺序递增，后加入的 source 覆盖先加入的 source。环境变量使用
+`APP_SERVER__PORT` 映射为 `server.port`；CLI 支持 `--server.port=9000` 和
+`--server.port 9000`。
+
+```cpp
+cppkit::config::ConfigSchema schema;
+schema.required<int>("server.port")
+      .range<int>("server.port", 1, 65535)
+      .required<std::string>("server.host")
+      .optional<bool>("server.tls");
+
+std::vector<cppkit::config::ConfigIssue> issues;
+if (!schema.validate(config, &issues).has_value()) {
+  // issues 包含所有校验失败的 key 和 Error
+}
+```
+
+每个配置项保留来源文件和行号，合并后转换失败仍能定位到原始 source。
+
 ## 线程安全与文件读取
 
 - `Config` 本身不是线程安全的；加载完成后的只读访问可以由多个线程并发进行。

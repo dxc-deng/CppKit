@@ -3,6 +3,8 @@
 #include <cppkit/container/SmallVector.h>
 
 #include <cstddef>
+#include <functional>
+#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -62,9 +64,12 @@ struct HttpRequest {
   HttpHeaders headers;
   std::string body;
   bool keep_alive = true;
+  std::map<std::string, std::string, std::less<>> path_params;
 
   std::string path() const;
   std::string query() const;
+  const std::string* find_param(std::string_view name) const;
+  std::string param(std::string_view name, std::string_view fallback = {}) const;
 };
 
 struct HttpResponse {

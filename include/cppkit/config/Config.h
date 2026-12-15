@@ -172,6 +172,7 @@ class Config {
   std::vector<std::string> keys(std::string_view section = {}) const;
 
   const std::string& source() const noexcept { return source_; }
+  void set_source(std::string source) { source_ = std::move(source); }
 
   // Serializes back to INI. Ordering is deterministic (sorted sections/keys).
   std::string to_string() const;
@@ -180,6 +181,7 @@ class Config {
   struct Entry {
     std::string value;
     std::size_t line = 0;
+    std::string source;
   };
 
   using Section = std::map<std::string, Entry, std::less<>>;

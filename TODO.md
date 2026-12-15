@@ -223,7 +223,7 @@
 ## 测试体系增强（已完成）
 
 - [x] 新增 `coverage` preset 和 `CPPKIT_COVERAGE`，CI 使用 gcovr 生成文本、JSON、
-  XML、HTML 报告并上传 artifact；当前基线约行覆盖 79%、分支覆盖 46%，门槛为
+  XML、HTML 报告并上传 artifact；当前基线约行覆盖 80%、分支覆盖 47%，门槛为
   70%/40%。
 - [x] 新增 HTTP/1.x 与 WebSocket parser libFuzzer target、fuzz 文档和
   `CPPKIT_BUILD_FUZZERS`；CI 每次 push 运行 30 秒 smoke。
@@ -237,6 +237,24 @@
 - [x] 新增 HTTP 客户端测试：keep-alive 连接复用、读超时、256 KiB body 往返。
 - [x] 新增 Windows ASan CI，以及 Windows 安装 + package consumer 验证。
 - [x] TestHarness 增加 `EXPECT_THROW` / `EXPECT_NO_THROW`。
+
+## 立即执行清单（已完成）
+
+- [x] Config 增强：`Entry.source`、`ConfigStore` 多层合并、环境变量/CLI 覆盖、
+  `ConfigSchema` 校验、错误定位到原始 source。
+- [x] net：`Stream` / `TcpStream` / `UnixStream` / `AsyncStream` /
+  `CoroConnectionStream`。
+- [x] HTTP 应用层：query/urlencoded、multipart、Cookie、路径参数
+  `/users/{id}`、middleware 链。
+- [x] 运维：`max_connections`、`rejected_connections`、
+  `stop_graceful(timeout)`、`/health`、`/ready`、`/metrics`、
+  Prometheus 文本格式、`TokenBucket`。
+- [x] 可选 TLS：`CppKit::tls`（`CPPKIT_WITH_TLS` 默认 OFF，
+  `CPPKIT_TLS_BACKEND=openssl`），OpenSSL 客户端/服务端握手与字节流；
+  Schannel 接口保留、暂未实现。
+- [x] 测试与文档：新增 Stream/HTTP app/ops/ConfigStore/Schema/TLS 测试，
+  [docs/net-application.md](docs/net-application.md)、
+  [docs/config.md](docs/config.md) 更新。
 
 ## 配置读取（已完成）
 

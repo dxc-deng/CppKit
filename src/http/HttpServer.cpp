@@ -20,6 +20,7 @@ net::TcpServer::Options make_tcp_options(const HttpServer::Options& options) {
   net::TcpServer::Options tcp;
   tcp.thread_num = options.thread_num;
   tcp.idle_timeout = options.idle_timeout;
+  tcp.max_connections = options.max_connections;
   return tcp;
 }
 
@@ -86,10 +87,26 @@ HttpServer::~HttpServer() {
 }
 
 void HttpServer::add_route(std::string path, Handler handler) {
+  if (path.find('{') != std::string::npos) {
+    PatternRoute route;
+    route.any_method = true;
+    route.segments = split_path(path);
+    route.handler = std::move(handler);
+    pattern_routes_.push_back(std::move(route));
+    return;
+  }
   any_routes_[std::move(path)] = std::move(handler);
 }
 
 void HttpServer::add_route(Method method, std::string path, Handler handler) {
+  if (path.find('{') != std::string::npos) {
+    PatternRoute route;
+    route.method = method;
+    route.segments = split_path(path);
+    route.handler = std::move(handler);
+    pattern_routes_.push_back(std::move(route));
+    return;
+  }
   method_routes_[{static_cast<int>(method), std::move(path)}] = std::move(handler);
 }
 
@@ -100,6 +117,10 @@ void HttpServer::add_stream_route(std::string path, StreamHandler handler) {
 Status HttpServer::start() { return server_.start(); }
 
 void HttpServer::stop() { server_.stop(); }
+
+void HttpServer::stop_graceful(std::chrono::milliseconds timeout) {
+  server_.stop_graceful(timeout);
+}
 
 void HttpServer::on_connection(const net::TcpConnectionPtr& connection) {
   if (connection->connected()) {
@@ -233,7 +254,73 @@ void HttpServer::on_message(const net::TcpConnectionPtr& connection, net::Buffer
   }
 }
 
-void HttpServer::dispatch(const HttpRequest& request, HttpResponse& response) const {
+std::vector<std::string> HttpServer::split_path(std::string_view path) {
+  std::vector<std::string> segments;
+  std::size_t offset = 0;
+  while (offset <= path.size()) {
+    const std::size_t separator = path.find('/', offset);
+    const std::size_t end =
+        separator == std::string_view::npos ? path.size() : separator;
+    segments.emplace_back(path.substr(offset, end - offset));
+    if (separator == std::string_view::npos) {
+      break;
+    }
+    offset = separator + 1;
+  }
+  return segments;
+}
+
+bool HttpServer::match_pattern(
+    const PatternRoute& route, std::string_view path,
+    std::map<std::string, std::string, std::less<>>& params) {
+  const std::vector<std::string> path_segments = split_path(path);
+  if (route.segments.size() != path_segments.size()) {
+    return false;
+  }
+  params.clear();
+  for (std::size_t i = 0; i < route.segments.size(); ++i) {
+    const std::string& pattern = route.segments[i];
+    const std::string& value = path_segments[i];
+    if (pattern.size() >= 3 && pattern.front() == '{' &&
+        pattern.back() == '}') {
+      const std::string name = pattern.substr(1, pattern.size() - 2);
+      if (name.empty() || value.empty()) {
+        return false;
+      }
+      params[name] = value;
+    } else if (pattern != value) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void HttpServer::run_middleware(
+    std::size_t index, const HttpRequest& request, HttpResponse& response,
+    const std::function<void()>& terminal) const {
+  if (index >= middlewares_.size()) {
+    terminal();
+    return;
+  }
+  const Middleware& middleware = middlewares_[index];
+  const std::function<void()> next = [this, index, &request, &response, &terminal] {
+    run_middleware(index + 1, request, response, terminal);
+  };
+  middleware(request, response, next);
+}
+
+void HttpServer::dispatch(HttpRequest& request, HttpResponse& response) const {
+  const std::function<void()> terminal = [this, &request, &response] {
+    dispatch_route(request, response);
+  };
+  if (middlewares_.empty()) {
+    terminal();
+    return;
+  }
+  run_middleware(0, request, response, terminal);
+}
+
+void HttpServer::dispatch_route(HttpRequest& request, HttpResponse& response) const {
   const std::string path = request.path();
   const auto method_it =
       method_routes_.find({static_cast<int>(request.method), path});
@@ -248,6 +335,18 @@ void HttpServer::dispatch(const HttpRequest& request, HttpResponse& response) co
     return;
   }
 
+  for (const PatternRoute& route : pattern_routes_) {
+    if (!route.any_method && route.method != request.method) {
+      continue;
+    }
+    std::map<std::string, std::string, std::less<>> params;
+    if (match_pattern(route, path, params)) {
+      request.path_params = std::move(params);
+      route.handler(request, response);
+      return;
+    }
+  }
+
   if (fallback_) {
     fallback_(request, response);
     return;
@@ -259,6 +358,15 @@ void HttpServer::dispatch(const HttpRequest& request, HttpResponse& response) co
     if (key.second == path) {
       path_exists = true;
       break;
+    }
+  }
+  if (!path_exists) {
+    for (const PatternRoute& route : pattern_routes_) {
+      std::map<std::string, std::string, std::less<>> params;
+      if (match_pattern(route, path, params)) {
+        path_exists = true;
+        break;
+      }
     }
   }
   if (path_exists) {

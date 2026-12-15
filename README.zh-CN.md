@@ -39,7 +39,8 @@ http    (使用 net + log + container)
 ```
 
 容器语义与基准见 [docs/containers.md](docs/containers.md)；配置语法与类型读取见
-[docs/config.md](docs/config.md)。
+[docs/config.md](docs/config.md)；网络应用能力与可选 TLS 见
+[docs/net-application.md](docs/net-application.md)。
 
 ## 环境要求
 
@@ -90,6 +91,8 @@ ctest --preset windows
 | `CPPKIT_SANITIZE` | 空 | 逗号分隔的 sanitizer，例如 `address,undefined` 或 `thread`。MSVC 仅支持 `address`。 |
 | `CPPKIT_COVERAGE` | `OFF` | GCC/Clang gcov 覆盖率插桩，配合 gcovr 生成报告。 |
 | `CPPKIT_BUILD_FUZZERS` | `OFF` | 构建 libFuzzer HTTP/WebSocket 解析器目标，仅支持 Clang。 |
+| `CPPKIT_WITH_TLS` | `OFF` | 构建可选 `CppKit::tls` 组件。 |
+| `CPPKIT_TLS_BACKEND` | `auto` | TLS 后端：`auto` 或 `openssl`。 |
 | `CPPKIT_NET_POLLER` | Linux 下为 `epoll`，其他平台为 `select` | 网络 poller 后端：`epoll` 或 `select`。 |
 | `BUILD_SHARED_LIBS` | `OFF` | 构建共享库而不是静态库。 |
 

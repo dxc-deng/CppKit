@@ -308,7 +308,7 @@ Result<Config> Config::parse(std::string_view text, std::string source) {
           return std::unexpected(value.error());
         }
         config.sections_[section][std::string(key)] =
-            Entry{std::move(*value), line_number};
+            Entry{std::move(*value), line_number, config.source_};
       }
     }
 
@@ -357,7 +357,8 @@ std::string Config::missing_context(std::string_view section,
 }
 
 std::string Config::key_context(const Entry& entry, std::string_view key) const {
-  return source_ + ":" + std::to_string(entry.line) + ": key '" +
+  const std::string& origin = entry.source.empty() ? source_ : entry.source;
+  return origin + ":" + std::to_string(entry.line) + ": key '" +
          std::string(key) + "'";
 }
 
@@ -599,7 +600,7 @@ void Config::set(std::string_view key, std::string value) {
 void Config::set(std::string_view section, std::string_view key,
                  std::string value) {
   sections_[std::string(section)][std::string(key)] =
-      Entry{std::move(value), 0};
+      Entry{std::move(value), 0, source_};
 }
 
 bool Config::erase(std::string_view key) {

@@ -41,7 +41,9 @@ Public headers stay grouped by component:
 
 Container semantics and benchmarks are documented in
 [docs/containers.md](docs/containers.md); configuration syntax and typed access
-are documented in [docs/config.md](docs/config.md).
+are documented in [docs/config.md](docs/config.md); network application
+features and optional TLS are documented in
+[docs/net-application.md](docs/net-application.md).
 
 ## Requirements
 
@@ -92,6 +94,8 @@ ctest --preset windows
 | `CPPKIT_SANITIZE` | empty | Comma-separated sanitizers, e.g. `address,undefined` or `thread`. MSVC supports `address` only. |
 | `CPPKIT_COVERAGE` | `OFF` | GCC/Clang gcov coverage instrumentation for gcovr reports. |
 | `CPPKIT_BUILD_FUZZERS` | `OFF` | Build libFuzzer HTTP/WebSocket parser targets (Clang only). |
+| `CPPKIT_WITH_TLS` | `OFF` | Build the optional `CppKit::tls` component. |
+| `CPPKIT_TLS_BACKEND` | `auto` | TLS backend: `auto` or `openssl`. |
 | `CPPKIT_NET_POLLER` | `epoll` on Linux, `select` elsewhere | Network poller backend: `epoll` or `select`. |
 | `BUILD_SHARED_LIBS` | `OFF` | Build shared libraries instead of static libraries. |
 

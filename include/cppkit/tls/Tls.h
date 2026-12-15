@@ -1,0 +1,74 @@
+#pragma once
+
+#include <cppkit/Error.h>
+#include <cppkit/net/InetAddress.h>
+#include <cppkit/net/Socket.h>
+
+#include <chrono>
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <string_view>
+
+namespace cppkit::tls {
+
+struct ContextOptions {
+  std::string ca_file;
+  std::string cert_file;
+  std::string key_file;
+  bool verify_peer = true;
+};
+
+// Optional TLS context. The public header intentionally hides the backend
+// (OpenSSL/Schannel) so consumers do not need backend headers.
+class Context {
+ public:
+  static Result<Context> client(const ContextOptions& options = {});
+  static Result<Context> server(const ContextOptions& options);
+
+  Context(const Context&) = delete;
+  Context& operator=(const Context&) = delete;
+  Context(Context&&) noexcept;
+  Context& operator=(Context&&) noexcept;
+  ~Context();
+
+ private:
+  struct Impl;
+  explicit Context(std::unique_ptr<Impl> impl);
+  std::unique_ptr<Impl> impl_;
+
+  friend class Stream;
+};
+
+// Blocking TLS stream over a connected socket. Timeout 0 waits indefinitely.
+class Stream {
+ public:
+  static Result<Stream> connect(
+      Context& context, const net::InetAddress& address,
+      std::string_view server_name = {},
+      std::chrono::milliseconds timeout = std::chrono::milliseconds{0});
+
+  static Result<Stream> accept(
+      Context& context, net::Socket socket,
+      std::chrono::milliseconds timeout = std::chrono::milliseconds{0});
+
+  Stream(const Stream&) = delete;
+  Stream& operator=(const Stream&) = delete;
+  Stream(Stream&&) noexcept;
+  Stream& operator=(Stream&&) noexcept;
+  ~Stream();
+
+  Result<std::size_t> read(void* data, std::size_t size);
+  Result<std::size_t> write(const void* data, std::size_t size);
+  Status write_all(std::string_view data);
+
+  void close() noexcept;
+  bool valid() const noexcept;
+
+ private:
+  struct Impl;
+  explicit Stream(std::unique_ptr<Impl> impl);
+  std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace cppkit::tls

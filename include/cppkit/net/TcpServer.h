@@ -52,6 +52,8 @@ class TcpServer {
     // 0 keeps the system default. A small value makes write backpressure
     // engage sooner (useful for tuning and tests).
     int send_buffer_size = 0;
+    // 0 means unlimited. Excess accepted sockets are closed immediately.
+    std::size_t max_connections = 0;
   };
 
   struct Metrics {
@@ -61,6 +63,7 @@ class TcpServer {
     std::uint64_t bytes_received = 0;
     std::uint64_t bytes_sent = 0;
     std::size_t pending_tasks = 0;
+    std::uint64_t rejected_connections = 0;
   };
 
   TcpServer(EventLoop* loop, const InetAddress& listen_address, std::string name = "TcpServer",
@@ -81,6 +84,11 @@ class TcpServer {
   // Must not be called from an I/O worker thread. The base loop must be running
   // unless stop() is called on its own thread.
   void stop();
+
+  // Stops accepting, waits up to timeout for active connections to close, then
+  // closes remaining connections and joins the I/O pool. timeout <= 0 waits
+  // indefinitely. Must not be called from an I/O worker thread.
+  void stop_graceful(std::chrono::milliseconds timeout = std::chrono::milliseconds{0});
 
   bool running() const noexcept { return started_.load() && !stopped_.load(); }
 
@@ -141,6 +149,7 @@ class TcpServer {
   std::atomic<std::uint64_t> closed_connections_{0};
   std::atomic<std::uint64_t> bytes_received_{0};
   std::atomic<std::uint64_t> bytes_sent_{0};
+  std::atomic<std::uint64_t> rejected_connections_{0};
   std::mutex stop_mutex_;
   std::condition_variable stop_cv_;
   int next_connection_id_ = 1;

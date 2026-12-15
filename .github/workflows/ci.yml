@@ -118,6 +118,30 @@ jobs:
             coverage.html
             coverage.*.html
 
+  tls:
+    name: TLS (OpenSSL)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenSSL headers
+        run: |
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f \
+            \( -name '*microsoft*' -o -name '*azure*' \) -delete
+          sudo apt-get update || true
+          sudo apt-get install -y libssl-dev
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCPPKIT_WITH_TLS=ON
+          -DCPPKIT_TLS_BACKEND=openssl
+          -DCPPKIT_BUILD_TESTS=ON
+          -DCPPKIT_BUILD_EXAMPLES=OFF
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
   stress:
     name: Repeat stress
     runs-on: ubuntu-24.04

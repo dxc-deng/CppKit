@@ -18,6 +18,8 @@ option(CPPKIT_BUILD_BENCHMARKS "Build CppKit benchmarks" OFF)
 option(CPPKIT_BUILD_FUZZERS "Build libFuzzer targets (Clang only)" OFF)
 option(CPPKIT_COVERAGE "Instrument for gcov/gcovr coverage" OFF)
 set(CPPKIT_SANITIZE "" CACHE STRING "Comma-separated sanitizers, e.g. address,undefined")
+option(CPPKIT_WITH_TLS "Enable optional TLS support" OFF)
+set(CPPKIT_TLS_BACKEND "auto" CACHE STRING "TLS backend: auto or openssl")
 
 # Net poller backend. epoll is the default on Linux; select is the portable
 # backend and can be selected to validate the platform abstraction.
@@ -99,6 +101,7 @@ set(CPPKIT_SOURCES
   src/ThreadPool.cpp
 
   src/config/Config.cpp
+  src/config/ConfigStore.cpp
 
   src/log/AsyncSink.cpp
   src/log/CallbackSink.cpp
@@ -121,8 +124,11 @@ set(CPPKIT_SOURCES
   src/http/HttpParser.cpp
   src/http/HttpResponseStream.cpp
   src/http/HttpSerializer.cpp
+  src/http/HttpHealth.cpp
+  src/http/HttpQuery.cpp
   src/http/HttpServer.cpp
   src/http/HttpTypes.cpp
+  src/http/Multipart.cpp
   src/http/WebSocketClient.cpp
   src/http/WebSocketFrame.cpp
   src/http/WebSocketHandshake.cpp
@@ -142,10 +148,12 @@ set(CPPKIT_SOURCES
   src/net/Poller.cpp
   src/net/SelectPoller.cpp
   src/net/Socket.cpp
+  src/net/Prometheus.cpp
   src/net/SocketsOps.cpp
   src/net/TcpClient.cpp
   src/net/TcpConnection.cpp
   src/net/TcpServer.cpp
+  src/net/Stream.cpp
   src/net/TimerId.cpp
   src/net/TimerQueue.cpp
   src/net/UdpSocket.cpp
@@ -196,12 +204,41 @@ install(TARGETS cppkit
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+if(CPPKIT_WITH_TLS)
+  if(CPPKIT_TLS_BACKEND STREQUAL "schannel")
+    message(FATAL_ERROR "The Schannel backend is not implemented yet; use CPPKIT_TLS_BACKEND=openssl")
+  endif()
+  if(NOT CPPKIT_TLS_BACKEND STREQUAL "auto" AND NOT CPPKIT_TLS_BACKEND STREQUAL "openssl")
+    message(FATAL_ERROR "CPPKIT_TLS_BACKEND must be 'auto' or 'openssl'")
+  endif()
+  find_package(OpenSSL REQUIRED)
+  add_library(cppkit_tls src/tls/Tls.cpp)
+  add_library(CppKit::tls ALIAS cppkit_tls)
+  target_compile_features(cppkit_tls PUBLIC cxx_std_23)
+  target_link_libraries(cppkit_tls PUBLIC CppKit::cppkit OpenSSL::SSL OpenSSL::Crypto)
+  cppkit_set_warnings(cppkit_tls)
+  set_target_properties(cppkit_tls PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    EXPORT_NAME tls)
+  if(BUILD_SHARED_LIBS)
+    set_target_properties(cppkit_tls PROPERTIES
+      VERSION ${PROJECT_VERSION}
+      SOVERSION ${PROJECT_VERSION_MAJOR})
+  endif()
+  install(TARGETS cppkit_tls
+    EXPORT CppKitTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES
   "${CPPKIT_GENERATED_INCLUDE_DIR}/cppkit/Version.h"
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/cppkit)
 install(FILES README.md README.zh-CN.md LICENSE TODO.md
   docs/error-model.md docs/testing.md docs/containers.md docs/config.md
+  docs/net-application.md
   DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 install(EXPORT CppKitTargets

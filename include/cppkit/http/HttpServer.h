@@ -12,7 +12,9 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace cppkit::http {
 
@@ -27,11 +29,14 @@ class HttpServer {
     std::size_t max_body_bytes = 64 * 1024 * 1024;
     bool keep_alive = true;
     std::chrono::milliseconds idle_timeout{60000};
+    std::size_t max_connections = 0;
   };
 
   using Handler = std::function<void(const HttpRequest&, HttpResponse&)>;
   using StreamHandler =
       std::function<void(const HttpRequest&, const HttpResponseStream::Ptr&)>;
+  using Middleware = std::function<void(const HttpRequest&, HttpResponse&,
+                                        const std::function<void()>& next)>;
 
   HttpServer(net::EventLoop* loop, const net::InetAddress& listen_address,
              std::string name = "HttpServer");
@@ -42,9 +47,11 @@ class HttpServer {
   HttpServer(const HttpServer&) = delete;
   HttpServer& operator=(const HttpServer&) = delete;
 
+  // Patterns may contain {name} segments, e.g. /users/{id}.
   void add_route(std::string path, Handler handler);
   void add_route(Method method, std::string path, Handler handler);
   void add_stream_route(std::string path, StreamHandler handler);
+  void use(Middleware middleware) { middlewares_.push_back(std::move(middleware)); }
 
   // Fallback for unmatched requests. Without one, unmatched requests get 404.
   void set_handler(Handler handler) { fallback_ = std::move(handler); }
@@ -52,6 +59,7 @@ class HttpServer {
 
   Status start();
   void stop();
+  void stop_graceful(std::chrono::milliseconds timeout = std::chrono::milliseconds{0});
   bool running() const { return server_.running(); }
 
   net::InetAddress listen_address() const { return server_.listen_address(); }
@@ -61,12 +69,28 @@ class HttpServer {
  private:
   struct ConnectionState;
 
+  struct PatternRoute {
+    Method method = Method::k_get;
+    bool any_method = false;
+    std::vector<std::string> segments;
+    Handler handler;
+  };
+
   void on_connection(const net::TcpConnectionPtr& connection);
   void on_message(const net::TcpConnectionPtr& connection, net::Buffer* buffer,
                   net::ReceiveTime receive_time);
-  void dispatch(const HttpRequest& request, HttpResponse& response) const;
+  void dispatch(HttpRequest& request, HttpResponse& response) const;
+  void dispatch_route(HttpRequest& request, HttpResponse& response) const;
+  void run_middleware(std::size_t index, const HttpRequest& request,
+                      HttpResponse& response,
+                      const std::function<void()>& terminal) const;
   void send_error(const net::TcpConnectionPtr& connection, int status,
                   const std::string& message);
+
+  static std::vector<std::string> split_path(std::string_view path);
+  static bool match_pattern(
+      const PatternRoute& route, std::string_view path,
+      std::map<std::string, std::string, std::less<>>& params);
 
   net::TcpServer server_;
   Options options_;
@@ -74,6 +98,8 @@ class HttpServer {
   std::map<std::string, Handler> any_routes_;
   std::map<std::pair<int, std::string>, Handler> method_routes_;
   std::map<std::string, StreamHandler> stream_routes_;
+  std::vector<PatternRoute> pattern_routes_;
+  std::vector<Middleware> middlewares_;
   ErrorCallback error_handler_;
 };
 

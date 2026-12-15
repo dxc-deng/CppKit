@@ -11,6 +11,7 @@
 #include <future>
 #include <mutex>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -161,6 +162,33 @@ void TcpServer::stop() {
   }
 }
 
+void TcpServer::stop_graceful(std::chrono::milliseconds timeout) {
+  if (stopped_.load()) {
+    return;
+  }
+  if (!started_.load() || loop_->is_in_loop_thread() || !loop_->is_looping()) {
+    stop();
+    return;
+  }
+
+  std::promise<void> accept_stopped;
+  auto accept_stopped_future = accept_stopped.get_future();
+  loop_->run_in_loop([this, &accept_stopped] {
+    acceptor_->stop();
+    accept_stopped.set_value();
+  });
+  accept_stopped_future.wait();
+
+  const auto deadline = timeout.count() <= 0
+                            ? std::chrono::steady_clock::time_point::max()
+                            : std::chrono::steady_clock::now() + timeout;
+  while (connection_count_.load(std::memory_order_relaxed) > 0 &&
+         std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  stop();
+}
+
 InetAddress TcpServer::listen_address() const {
   return acceptor_->listen_address();
 }
@@ -180,11 +208,19 @@ TcpServer::Metrics TcpServer::metrics() const {
       bytes_received_.load(std::memory_order_relaxed),
       bytes_sent_.load(std::memory_order_relaxed),
       pending_tasks,
+      rejected_connections_.load(std::memory_order_relaxed),
   };
 }
 
 void TcpServer::new_connection(socket_t sockfd, const InetAddress& peer_address) {
   loop_->assert_in_loop_thread();
+  if (options_.max_connections > 0 &&
+      connection_count_.load(std::memory_order_relaxed) >=
+          options_.max_connections) {
+    rejected_connections_.fetch_add(1, std::memory_order_relaxed);
+    sockets::close(sockfd);
+    return;
+  }
   EventLoop* io_loop = thread_pool_->get_next_loop();
 
   const std::string connection_name = name_ + "#" + std::to_string(next_connection_id_++);
